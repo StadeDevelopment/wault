@@ -132,7 +132,7 @@ class PairingProtocol(
         confirm: suspend (String) -> Boolean
     ): PairingOutcome {
         if (!eligible(myOffer, peerOffer)) return PairingOutcome.Failed("This device cannot be paired")
-        if (localItemCount() > 0 || devices.activePeers().isNotEmpty()) {
+        if (localItemCount() > 0 || !devices.canAdoptPairedVault()) {
             return PairingOutcome.Failed("This device already contains items or peers")
         }
 
@@ -177,7 +177,7 @@ class PairingProtocol(
                             ?: return PairingOutcome.Failed("Vault key authentication failed")
                         try {
                             persistence.withLock {
-                                if (localItemCount() > 0 || devices.activePeers().isNotEmpty() ||
+                                if (localItemCount() > 0 || !devices.canAdoptPairedVault() ||
                                     devices.hasPairingRecord(peerOffer.deviceId)
                                 ) return PairingOutcome.Failed("Local vault changed while pairing")
                                 val identity = devices.exportLocalIdentity()

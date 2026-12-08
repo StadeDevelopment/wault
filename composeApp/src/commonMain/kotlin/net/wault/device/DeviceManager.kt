@@ -134,6 +134,13 @@ class DeviceManager(
         load()
     }
 
+    internal fun canAdoptPairedVault(): Boolean {
+        val queries = db.waultDbQueries
+        return queries.selectAllItemsIncludingDeleted().executeAsList().isEmpty() &&
+            queries.selectAllFolders().executeAsList().isEmpty() &&
+            queries.selectAllDevices().executeAsList().isEmpty()
+    }
+
     internal fun hasPairingRecord(id: String): Boolean =
         db.waultDbQueries.selectDevice(id).executeAsOneOrNull() != null
 

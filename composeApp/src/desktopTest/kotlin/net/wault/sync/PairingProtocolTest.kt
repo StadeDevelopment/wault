@@ -266,6 +266,26 @@ class PairingProtocolTest {
     }
 
     @Test
+    fun `join refuses a vault with a deleted item and preserves its key`() = runTest {
+        val host = newNode("host", this)
+        val joiner = newNode("joiner", this)
+        val vaultId = host.vault.vaultId()!!
+        joiner.items.load()
+        val item = joiner.items.create(ItemContent.Note(title = "synthetic", body = "synthetic"))
+        joiner.items.delete(item.id)
+        assertTrue(joiner.items.items.value.isEmpty())
+        val before = joiner.vault.withDataKey { it.copyOf() }
+        val (hostPipe, joinerPipe) = connectedPipes()
+        val outcome = protocolFor(joiner).join(
+            joinerPipe, offerFor(host, vaultId), offerFor(joiner, vaultId), "master password for joiner"
+        ) { error("ineligible vault must not reach approval") }
+        assertIs<PairingOutcome.Failed>(outcome)
+        assertContentEquals(before, joiner.vault.withDataKey { it.copyOf() })
+        hostPipe.close()
+        assertNull(hostPipe.receive())
+    }
+
+    @Test
     fun `legacy offer cannot receive a data key or prompt approval`() = runTest {
         val host = newNode("host", this)
         val legacy = newNode("legacy", this)
