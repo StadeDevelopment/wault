@@ -60,10 +60,10 @@ class HybridPairingV2Test {
         try {
             val syntheticKey = ByteArray(32) { 9 }
             assertFailsWith<IllegalArgumentException> { a.sealVaultKey(syntheticKey, 2, a.confirmation()) }
-            val payload = a.sealVaultKey(syntheticKey, 2, b.confirmation())
+            val payload = a.sealVaultKey(syntheticKey, 0, b.confirmation())
             assertNull(b.openVaultKey(payload, 3, a.confirmation()))
-            assertNull(b.openVaultKey(payload, 2, b.confirmation()))
-            assertContentEquals(syntheticKey, b.openVaultKey(payload, 2, a.confirmation()))
+            assertNull(b.openVaultKey(payload, 0, b.confirmation()))
+            assertContentEquals(syntheticKey, b.openVaultKey(payload, 0, a.confirmation()))
         } finally {
             a.destroy()
             b.destroy()

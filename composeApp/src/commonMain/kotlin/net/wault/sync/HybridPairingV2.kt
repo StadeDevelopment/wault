@@ -203,7 +203,7 @@ internal class HybridPairingResult(
     }
 
     fun sealVaultKey(dataKey: ByteArray, generation: Int, proof: ByteArray): ByteArray {
-        require(host && generation > 0 && dataKey.size == 32 && confirmPeer(proof))
+        require(host && generation >= 0 && dataKey.size == 32 && confirmPeer(proof))
         val key = derive("vault-transfer")
         try {
             val nonce = crypto.randomBytes(12)
@@ -214,7 +214,7 @@ internal class HybridPairingResult(
     }
 
     fun openVaultKey(payload: ByteArray, generation: Int, proof: ByteArray): ByteArray? {
-        if (host || generation <= 0 || payload.size != 60 || !confirmPeer(proof)) return null
+        if (host || generation < 0 || payload.size != 60 || !confirmPeer(proof)) return null
         val key = derive("vault-transfer")
         try {
             val nonce = payload.copyOfRange(0, 12)
