@@ -113,6 +113,32 @@ class HybridPairingV2Test {
     }
 
     @Test
+    fun versionedWireRejectsLegacyVersionWrongTypeAndExtraBytes() {
+        val host = device("host")
+        val joiner = device("joiner")
+        val left = pairing(host, joiner, HybridRole.Host)
+        val right = pairing(joiner, host, HybridRole.Joiner)
+        try {
+            val offer = HybridPairingWire.encodeOffer(right.offer())
+            val decoded = assertNotNull(HybridPairingWire.decodeOffer(offer))
+            assertContentEquals(offer, HybridPairingWire.encodeOffer(decoded))
+            assertNull(HybridPairingWire.decodeOffer(offer + 0.toByte()))
+            assertNull(HybridPairingWire.decodeOffer(offer.copyOf(offer.size - 1)))
+            val downgraded = offer.copyOf().apply { this[HybridPairingWire.HELLO.lastIndex] = '1'.code.toByte() }
+            assertNull(HybridPairingWire.decodeOffer(downgraded))
+            val contribution = HybridPairingWire.encodeContribution(left.contribute(decoded))
+            assertNull(HybridPairingWire.decodeOffer(contribution))
+            assertNull(HybridPairingWire.decodeContribution(offer))
+            assertContentEquals(contribution, HybridPairingWire.encodeContribution(
+                assertNotNull(HybridPairingWire.decodeContribution(contribution))
+            ))
+        } finally {
+            left.abort()
+            right.abort()
+        }
+    }
+
+    @Test
     fun abortAfterContributionPreventsCompletionAndReplay() {
         val host = device("host")
         val joiner = device("joiner")
