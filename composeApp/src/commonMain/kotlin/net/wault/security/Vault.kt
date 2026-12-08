@@ -18,6 +18,7 @@ interface Vault {
     fun adoptRotatedKey(newDataKey: ByteArray, generation: Int): RotationHandle?
     fun completeRotation()
     fun isRotationPending(): Boolean
+    fun pendingRotation(): RotationHandle?
     fun vaultId(): String?
     fun hasDuressPassword(): Boolean
     fun setDuressPassword(password: String)

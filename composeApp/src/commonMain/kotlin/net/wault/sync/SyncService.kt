@@ -304,13 +304,20 @@ class SyncService(
         var incoming = receiveSealed(connection, peerId) ?: return false
 
         if (incoming is SyncMessage.Rekey) {
-            val adopted = try {
-                if (devices.peer(peerId)?.pqRequired != true || incoming.generation <= myGeneration) return false
-                rotation.adopt(incoming.dataKey.copyOf(), incoming.generation)
+            val rekey = incoming
+            val accepted = try {
+                if (devices.peer(peerId)?.pqRequired != true || rekey.generation < myGeneration) return false
+                if (rekey.generation == myGeneration) {
+                    val crypto = platformCrypto()
+                    vault.withDataKey { crypto.constantTimeEquals(it, rekey.dataKey) } &&
+                        (!vault.isRotationPending() || rotation.resumeIfPending()?.succeeded == true)
+                } else {
+                    rotation.adopt(rekey.dataKey, rekey.generation)?.succeeded == true
+                }
             } finally {
-                incoming.dataKey.zero()
+                rekey.dataKey.zero()
             }
-            if (adopted == null || !adopted.succeeded) return false
+            if (!accepted) return false
             myGeneration = vault.keyGeneration()
             if (!sendSealed(connection, peerId, SyncMessage.RekeyAck(myGeneration))) return false
             incoming = receiveSealed(connection, peerId) ?: return false

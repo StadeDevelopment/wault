@@ -193,6 +193,18 @@ class RekeySyncTest {
     }
 
     @Test
+    fun `rekey retries safely after the receiver has already committed the generation`() = runTest {
+        val (alice, bob) = setupPair(this)
+        assertTrue(alice.rotation.rotate()!!.succeeded)
+        assertTrue(runExchange(alice, bob, this))
+        alice.devices.markKeyGeneration(bob.deviceId, 0)
+        assertTrue(runExchange(alice, bob, this))
+        assertEquals(1, alice.devices.peer(bob.deviceId)?.keyGeneration)
+        assertEquals(1, bob.vault.keyGeneration())
+        assertFalse(bob.vault.isRotationPending())
+    }
+
+    @Test
     fun `the ratchet session survives rotation on both sides`() = runTest {
         val (alice, bob) = setupPair(this)
 

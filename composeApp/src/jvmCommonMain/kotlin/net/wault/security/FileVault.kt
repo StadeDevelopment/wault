@@ -109,6 +109,12 @@ class FileVault(
 
     override fun isRotationPending(): Boolean = (cached ?: readMeta())?.previousWrappedDek != null
 
+    override fun pendingRotation(): RotationHandle? {
+        val meta = cached ?: readMeta() ?: return null
+        if (meta.previousWrappedDek == null) return null
+        return RotationHandle(checkNotNull(meta.previousGeneration), meta.generation)
+    }
+
     override fun setup(masterPassword: String): SetupOutcome = synchronized(lock) {
         require(masterPassword.isNotEmpty()) { "master password" }
         val vaultId = crypto.randomBytes(16).toHex()
@@ -428,17 +434,20 @@ class FileVault(
         val currentDek = dek ?: throw VaultLockedException()
         val activeKek = kek ?: return null
         if (meta.previousWrappedDek != null) {
-            return RotationHandle(meta.previousGeneration ?: (meta.generation - 1), meta.generation)
+            return pendingRotation()
         }
 
+        if (meta.generation == Int.MAX_VALUE) return null
         val newDek = crypto.randomBytes(DEK_LEN)
         try {
+            val recovery = rewrapRecovery(meta, activeKek, newDek)
+            if (meta.recovery != null && recovery == null) return null
             val updated = meta.copy(
                 wrappedDek = seal(activeKek, newDek),
                 generation = meta.generation + 1,
                 previousWrappedDek = seal(activeKek, currentDek),
                 previousGeneration = meta.generation,
-                recovery = rewrapRecovery(meta, activeKek, newDek)
+                recovery = recovery
             )
             writeMeta(updated)
             cached = updated
@@ -467,14 +476,16 @@ class FileVault(
         val meta = readMeta() ?: return null
         val currentDek = dek ?: throw VaultLockedException()
         val activeKek = kek ?: return null
-        if (generation <= meta.generation) return null
+        if (generation <= meta.generation || meta.previousWrappedDek != null) return null
+        val recovery = rewrapRecovery(meta, activeKek, newDataKey)
+        if (meta.recovery != null && recovery == null) return null
 
         val updated = meta.copy(
             wrappedDek = seal(activeKek, newDataKey),
             generation = generation,
             previousWrappedDek = seal(activeKek, currentDek),
             previousGeneration = meta.generation,
-            recovery = rewrapRecovery(meta, activeKek, newDataKey)
+            recovery = recovery
         )
         writeMeta(updated)
         cached = updated

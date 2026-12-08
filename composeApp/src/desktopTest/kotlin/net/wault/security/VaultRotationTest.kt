@@ -16,6 +16,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -186,6 +187,29 @@ class VaultRotationTest {
         items.load()
         assertEquals(3, items.items.value.size)
         assertTrue(items.undecodable.value.isEmpty())
+    }
+
+    @Test
+    fun `resume preserves recorded generations and survives a committed rewrap`() {
+        setupWithItems()
+        assertNotNull(vault.adoptRotatedKey(ByteArray(32) { 14 }, 5))
+        assertNull(vault.adoptRotatedKey(ByteArray(32) { 15 }, 6))
+        val interrupted = object : Vault by vault {
+            override fun completeRotation() = error("synthetic interruption after DB commit")
+        }
+        assertFailsWith<IllegalStateException> {
+            VaultRotation(db, interrupted, codec, secretBox).resumeIfPending()
+        }
+        assertTrue(vault.isRotationPending())
+        assertEquals(setOf(5), db.waultDbQueries.selectAllItemsIncludingDeleted().executeAsList()
+            .mapNotNull { Envelope.generationOf(it.payload) }.toSet())
+        vault.lock()
+        assertIs<UnlockOutcome.Success>(vault.unlock("master password here"))
+        val resumed = assertNotNull(rotation.resumeIfPending())
+        assertEquals(0, resumed.previousGeneration)
+        assertEquals(5, resumed.newGeneration)
+        assertTrue(resumed.succeeded)
+        assertFalse(vault.isRotationPending())
     }
 
     @Test

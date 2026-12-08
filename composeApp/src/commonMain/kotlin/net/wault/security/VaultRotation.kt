@@ -1,5 +1,6 @@
 package net.wault.security
 
+import net.wault.crypto.zero
 import net.wault.db.WaultDb
 import net.wault.item.ItemCodec
 import net.wault.item.SealedRecord
@@ -35,9 +36,8 @@ class VaultRotation(
     }
 
     fun resumeIfPending(): RotationReport? {
-        if (!vault.isRotationPending()) return null
-        val current = vault.keyGeneration()
-        return migrate(current - 1, current)
+        val handle = vault.pendingRotation() ?: return null
+        return migrate(handle.previousGeneration, handle.newGeneration)
     }
 
     private fun migrate(previousGeneration: Int, newGeneration: Int): RotationReport {
@@ -171,8 +171,10 @@ class VaultRotation(
         val plaintext = vault.withDataKeyFor(generation) { key ->
             secretBox.openWith(key, domain, label, sealed)
         } ?: return null
-        return vault.withDataKey { key ->
-            secretBox.sealWith(key, newGeneration, domain, label, plaintext)
+        return try {
+            vault.withDataKey { key -> secretBox.sealWith(key, newGeneration, domain, label, plaintext) }
+        } finally {
+            plaintext.zero()
         }
     }
 }
