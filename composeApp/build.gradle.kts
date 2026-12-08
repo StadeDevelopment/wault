@@ -30,6 +30,10 @@ plugins {
     alias(libs.plugins.sqldelight)
 }
 
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 kotlin {
     jvmToolchain(17)
 
