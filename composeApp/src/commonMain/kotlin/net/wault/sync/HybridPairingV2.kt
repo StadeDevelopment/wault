@@ -172,10 +172,35 @@ internal class HybridPairingResult(
 ) {
     private var destroyed = false
     private var ratchetInitialized = false
+    private var locallyApproved = false
 
-    fun confirmation(): ByteArray = derive(if (host) "confirm-host" else "confirm-joiner")
+    fun comparisonCode(): String {
+        val code = derive("local-comparison")
+        try {
+            return code.take(8).joinToString("") { byte ->
+                (byte.toInt() and 255).toString(16).padStart(2, '0')
+            }
+        } finally {
+            code.zero()
+        }
+    }
+
+    fun decideLocalApproval(approved: Boolean) {
+        check(!destroyed && !locallyApproved)
+        if (approved) {
+            locallyApproved = true
+        } else {
+            destroy()
+        }
+    }
+
+    fun confirmation(): ByteArray {
+        check(locallyApproved)
+        return derive(if (host) "confirm-host" else "confirm-joiner")
+    }
 
     fun confirmPeer(proof: ByteArray): Boolean {
+        if (!locallyApproved || destroyed || proof.size != 32) return false
         val expected = derive(if (host) "confirm-joiner" else "confirm-host")
         try {
             return crypto.constantTimeEquals(expected, proof)
