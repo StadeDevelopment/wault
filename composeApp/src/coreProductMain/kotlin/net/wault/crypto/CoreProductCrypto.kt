@@ -2,6 +2,9 @@ package net.wault.crypto
 
 import dev.stade.core.CompatibilityDigest.SHA256
 import dev.stade.core.LegacyJvmKeyFormat
+import dev.stade.core.Blake2b256Stream
+import dev.stade.core.blake2b256
+import dev.stade.core.compatibilityArgon2idV1932
 import dev.stade.core.legacyJvmGenerate
 import dev.stade.core.legacyJvmEd25519Sign
 import dev.stade.core.legacyJvmEd25519Verify
@@ -15,8 +18,34 @@ import dev.stade.core.compatibilityHkdf
 import dev.stade.core.compatibilityHmac
 import dev.stade.core.compatibilityX25519Agree
 
+private const val CORE_SINGLE_CALL_LIMIT = 1024 * 1024
+
 internal class CoreProductCrypto(load: () -> Unit) : CryptoApi by JvmCrypto() {
     init { load() }
+
+    override fun hash(data: ByteArray): ByteArray {
+        if (data.size <= CORE_SINGLE_CALL_LIMIT) return blake2b256(data)
+        return Blake2b256Stream().use { stream ->
+            var offset = 0
+            while (offset < data.size) {
+                val end = minOf(data.size, offset + CORE_SINGLE_CALL_LIMIT)
+                stream.update(data.copyOfRange(offset, end))
+                offset = end
+            }
+            stream.digestAndReset()
+        }
+    }
+
+    override fun argon2id(password: ByteArray, salt: ByteArray, params: KdfParams, length: Int): ByteArray {
+        require(length == 32 && params.memoryKib > 0 && params.iterations > 0 && params.parallelism > 0)
+        return compatibilityArgon2idV1932(
+            password,
+            salt,
+            params.memoryKib.toUInt(),
+            params.iterations.toUInt(),
+            params.parallelism.toUInt(),
+        )
+    }
 
     override fun generateSigningKeyPair(): KeyPair =
         legacyJvmGenerate(LegacyJvmKeyFormat.ED25519_SEED).let { KeyPair(it.publicKey, it.privateKey) }

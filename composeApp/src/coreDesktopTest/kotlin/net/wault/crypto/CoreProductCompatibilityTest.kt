@@ -55,4 +55,33 @@ class CoreProductCompatibilityTest {
             assertContentEquals(fromBc.sharedSecret, currentPq.mlkemDecapsulate(key.privateKey, fromBc.ciphertext))
         }
     }
+
+    @Test
+    fun coreHashMatchesExistingBlake2bAcrossTheSingleCallLimit() {
+        val current = platformCrypto()
+        val legacy = JvmCrypto()
+        for (size in listOf(0, 1, 1024 * 1024, 1024 * 1024 + 1, 3 * 1024 * 1024 + 17)) {
+            val input = ByteArray(size) { (it * 31 + 7).toByte() }
+            assertContentEquals(legacy.hash(input), current.hash(input))
+        }
+    }
+
+    @Test
+    fun coreArgon2idMatchesExistingVaultKeyDerivation() {
+        val current = platformCrypto()
+        val legacy = JvmCrypto()
+        val password = "synthetic master password".encodeToByteArray()
+        val salt = ByteArray(16) { (it + 3).toByte() }
+        val profiles = listOf(
+            KdfParams(memoryKib = 64, iterations = 1, parallelism = 1),
+            KdfParams(memoryKib = 1024, iterations = 2, parallelism = 4),
+            KdfParams.Interactive,
+            KdfParams.Balanced,
+        )
+        for (params in profiles) {
+            assertContentEquals(legacy.argon2id(password, salt, params, 32), current.argon2id(password, salt, params, 32))
+        }
+        assertFails { current.argon2id(password, salt, KdfParams.Interactive, 64) }
+        assertFails { current.argon2id(password, salt, KdfParams(memoryKib = 64, iterations = 0, parallelism = 1), 32) }
+    }
 }
