@@ -1,6 +1,7 @@
 package net.wault.transport
 
 import net.wault.requireAppContext
+import net.wault.transport.tor.AndroidOnionKeyProtection
 import net.wault.transport.tor.AndroidTorBinaryLoader
 import net.wault.transport.tor.EmbeddedTorManager
 import java.io.File
@@ -14,7 +15,8 @@ actual fun platformTransports(
     val embedded = EmbeddedTorManager(
         appRoot = appRoot,
         virtualPort = LAN_DEFAULT_PORT,
-        layoutProvider = { AndroidTorBinaryLoader.prepare(context, appRoot) }
+        layoutProvider = { AndroidTorBinaryLoader.prepare(context, appRoot) },
+        onionKeyProtection = AndroidOnionKeyProtection()
     )
     return listOf(
         LanTransport(nodeId = nodeId),

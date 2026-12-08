@@ -21,6 +21,7 @@ class EmbeddedTorManager(
     private val appRoot: File,
     private val virtualPort: Int = 7901,
     private val layoutProvider: () -> TorLayout,
+    private val onionKeyProtection: OnionKeyProtection? = null,
     private val pidProvider: () -> Long = { currentPid() }
 ) : EmbeddedTorRuntime {
 
@@ -138,7 +139,7 @@ class EmbeddedTorManager(
             }, timeoutMillis = 180_000)
             if (!bootstrapped) error("Tor bootstrap timed out")
             client.subscribeHsDescEvents()
-            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath())
+            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath(), onionKeyProtection)
             val existingKey = keyStore.read()
             val onion = client.addOnion(existingKey, virtualPort, localTarget)
             if (existingKey == null) keyStore.create(checkNotNull(onion.privateKey))
@@ -199,7 +200,7 @@ class EmbeddedTorManager(
         TorControlClient("127.0.0.1", ctrl, connectTimeoutMillis = 2_000).use { client ->
             client.authenticate(cookie)
             client.subscribeHsDescEvents()
-            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath())
+            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath(), onionKeyProtection)
             val existingKey = keyStore.read() ?: throw MissingOnionKey()
             runCatching { client.delOnion(hostname.removeSuffix(".onion")) }
             val onion = client.addOnion(existingKey, virtualPort, newLocalPort)
