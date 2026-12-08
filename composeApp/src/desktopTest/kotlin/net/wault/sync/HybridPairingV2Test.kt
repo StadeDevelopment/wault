@@ -1,5 +1,6 @@
 package net.wault.sync
 
+import net.wault.crypto.CryptoApi
 import net.wault.crypto.DoubleRatchet
 import net.wault.crypto.platformCrypto
 import net.wault.crypto.platformPq
@@ -140,6 +141,47 @@ class HybridPairingV2Test {
         val left = pairing(host, joiner, HybridRole.Host)
         val right = pairing(joiner, host, HybridRole.Joiner)
         assertFailsWith<IllegalArgumentException> { left.contribute(right.offer().copy(version = 1)) }
+    }
+
+    @Test
+    fun rejectsModifiedKemOffersAndIncorrectPeerSigningKey() {
+        val host = device("host")
+        val joiner = device("joiner")
+        val other = device("other")
+        val mutations: List<(HybridOffer) -> HybridOffer> = listOf(
+            { it.copy(ephemeralKem = it.ephemeralKem.copyOf().apply { this[0] = (this[0].toInt() xor 1).toByte() }) },
+            { it.copy(ratchetKem = it.ratchetKem.copyOf().apply { this[0] = (this[0].toInt() xor 1).toByte() }) }
+        )
+        for (mutate in mutations) {
+            val left = pairing(host, joiner, HybridRole.Host)
+            val right = pairing(joiner, host, HybridRole.Joiner)
+            left.contribute(mutate(right.offer()))
+            val contribution = right.contribute(left.offer())
+            assertFailsWith<IllegalArgumentException> { left.finish(contribution) }
+        }
+        val left = HybridPairingV2(
+            crypto, pq, host, other.signing.publicKey, joiner.agreement.publicKey, HybridRole.Host
+        )
+        val right = pairing(joiner, host, HybridRole.Joiner)
+        left.contribute(right.offer())
+        assertFailsWith<IllegalArgumentException> { left.finish(right.contribute(left.offer())) }
+    }
+
+    @Test
+    fun rejectsReflectedRoleAndNoncontributoryDh() {
+        val host = device("host")
+        val joiner = device("joiner")
+        val left = pairing(host, joiner, HybridRole.Host)
+        assertFailsWith<IllegalArgumentException> { left.contribute(left.offer()) }
+
+        val zeroDh = object : CryptoApi by crypto {
+            override fun keyAgreement(privateKey: ByteArray, peerPublicKey: ByteArray) = ByteArray(32)
+        }
+        val zero = HybridPairingV2(
+            zeroDh, pq, host, joiner.signing.publicKey, joiner.agreement.publicKey, HybridRole.Host
+        )
+        val right = pairing(joiner, host, HybridRole.Joiner)
+        assertFailsWith<IllegalArgumentException> { zero.contribute(right.offer()) }
     }
 
     @Test
