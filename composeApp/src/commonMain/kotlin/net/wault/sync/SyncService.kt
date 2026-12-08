@@ -1,5 +1,6 @@
 package net.wault.sync
 
+import net.wault.transport.LinkNegotiationFailed
 import net.wault.crypto.zero
 import net.wault.device.DeviceManager
 import net.wault.security.Vault
@@ -140,7 +141,11 @@ class SyncService(
     }
 
     private suspend fun serve(connection: Connection) {
-        val first = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) { connection.receive() }
+        val first = try {
+            withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) { connection.receive() }
+        } catch (_: LinkNegotiationFailed) {
+            return
+        }
         if (first == null) {
             runCatching { connection.close() }
             return
@@ -259,7 +264,10 @@ class SyncService(
     private data class Greeting(val peerId: String, val addresses: List<String>)
 
     private suspend fun handshake(connection: Connection, expectedPeerId: String?): Greeting? {
-        runCatching { connection.send(helloPayload()) }.getOrElse { return null }
+        runCatching { connection.send(helloPayload()) }.getOrElse {
+            if (it is LinkNegotiationFailed) throw it
+            return null
+        }
 
         val reply = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) { connection.receive() } ?: return null
         val text = reply.decodeToString()
