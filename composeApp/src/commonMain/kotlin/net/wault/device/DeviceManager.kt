@@ -33,7 +33,8 @@ data class PeerDevice(
     val isInitiator: Boolean,
     val onionAddress: String?,
     val lanAddress: String?,
-    val keyGeneration: Int
+    val keyGeneration: Int,
+    val pqRequired: Boolean = false
 ) {
     override fun equals(other: Any?): Boolean = other is PeerDevice && id == other.id
     override fun hashCode(): Int = id.hashCode()
@@ -133,10 +134,42 @@ class DeviceManager(
         load()
     }
 
+    internal fun hasPairingRecord(id: String): Boolean =
+        db.waultDbQueries.selectDevice(id).executeAsOneOrNull() != null
+
+    internal fun rememberHybrid(
+        offer: net.wault.sync.PairingOffer,
+        rootKey: ByteArray,
+        ratchetKem: ByteArray,
+        snapshot: ByteArray,
+        isInitiator: Boolean,
+        generation: Int
+    ) {
+        require(rootKey.size == 32 && ratchetKem.size == 1184)
+        val id = offer.deviceId
+        val queries = db.waultDbQueries
+        queries.transaction {
+            check(queries.selectDevice(id).executeAsOneOrNull() == null)
+            queries.upsertDevice(
+                id, offer.label, offer.platform, offer.signingKey, offer.agreementKey,
+                secretBox.seal(SecretBox.DEVICE_ROOT, id, byteArrayOf(2) + rootKey + ratchetKem),
+                if (isInitiator) 1L else 0L, offer.onionAddress, offer.lanHint, clock(), 0L, 0L, generation.toLong()
+            )
+            queries.upsertRatchetSession(id, secretBox.seal(SecretBox.RATCHET_STATE, id, snapshot), clock())
+        }
+        load()
+    }
+
     fun peer(deviceId: String): PeerDevice? {
         val row = db.waultDbQueries.selectDevice(deviceId).executeAsOneOrNull() ?: return null
         if (row.revoked != 0L) return null
-        val rootKey = secretBox.open(SecretBox.DEVICE_ROOT, row.id, row.sealedRootKey) ?: return null
+        val record = secretBox.open(SecretBox.DEVICE_ROOT, row.id, row.sealedRootKey) ?: return null
+        val pqRequired = record.size == 1217 && record[0] == 2.toByte()
+        val rootKey = when {
+            pqRequired -> record.copyOfRange(1, 33)
+            record.size == 32 -> record
+            else -> return null
+        }
         return PeerDevice(
             id = row.id,
             label = row.label,
@@ -147,7 +180,8 @@ class DeviceManager(
             isInitiator = row.isInitiator != 0L,
             onionAddress = row.onionAddress,
             lanAddress = row.lanAddress,
-            keyGeneration = row.keyGeneration.toInt()
+            keyGeneration = row.keyGeneration.toInt(),
+            pqRequired = pqRequired
         )
     }
 

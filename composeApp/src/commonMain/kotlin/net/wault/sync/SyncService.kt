@@ -152,7 +152,13 @@ class SyncService(
         }
         val text = first.decodeToString()
 
-        if (text.startsWith(PAIRING_HELLO)) {
+        if (text == LEGACY_PAIRING_HELLO) {
+            runCatching { connection.send(PAIRING_UPDATE_REQUIRED.encodeToByteArray()) }
+            runCatching { connection.close() }
+            return
+        }
+
+        if (text == PAIRING_HELLO) {
             val acceptor = pairingAcceptor
             if (acceptor == null) {
                 runCatching { connection.close() }

@@ -50,7 +50,8 @@ internal class HybridPairingV2(
     private val local: LocalDevice,
     trustedPeerSigningKey: ByteArray,
     trustedPeerAgreementKey: ByteArray,
-    role: HybridRole
+    role: HybridRole,
+    private val pairingContext: ByteArray = byteArrayOf()
 ) {
     private val trustedPeerSigningKey = trustedPeerSigningKey.copyOf()
     private val trustedPeerAgreementKey = trustedPeerAgreementKey.copyOf()
@@ -103,9 +104,9 @@ internal class HybridPairingV2(
         require(trustedPeerSigningKey.size == 32 && !local.signing.publicKey.contentEquals(trustedPeerSigningKey))
         val ownRoleIsHost = own.role == HybridRole.Host
         val transcript = if (ownRoleIsHost) {
-            frame("wault-pair-v2-transcript", local.signing.publicKey, local.agreement.publicKey, trustedPeerSigningKey, trustedPeerAgreementKey, own.encoded(), peer.encoded())
+            frame("wault-pair-v2-transcript", local.signing.publicKey, local.agreement.publicKey, trustedPeerSigningKey, trustedPeerAgreementKey, own.encoded(), peer.encoded(), pairingContext)
         } else {
-            frame("wault-pair-v2-transcript", trustedPeerSigningKey, trustedPeerAgreementKey, local.signing.publicKey, local.agreement.publicKey, peer.encoded(), own.encoded())
+            frame("wault-pair-v2-transcript", trustedPeerSigningKey, trustedPeerAgreementKey, local.signing.publicKey, local.agreement.publicKey, peer.encoded(), own.encoded(), pairingContext)
         }
         val dh = crypto.keyAgreement(ephemeralDh.privateKey, peer.ephemeralDh)
         try {
@@ -238,6 +239,16 @@ internal class HybridPairingResult(
         } finally {
             expected.zero()
         }
+    }
+
+    fun persistentRoot(proof: ByteArray): ByteArray {
+        require(confirmPeer(proof))
+        return derive("persistent-peer")
+    }
+
+    fun receipt(proof: ByteArray): ByteArray {
+        require(confirmPeer(proof))
+        return derive("joiner-receipt")
     }
 
     fun initializeRatchet(

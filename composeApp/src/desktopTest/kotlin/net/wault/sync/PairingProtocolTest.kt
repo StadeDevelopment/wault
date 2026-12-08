@@ -92,7 +92,7 @@ class PairingProtocolTest {
 
         assertNotNull(hostSas)
         assertEquals(hostSas, joinerSas)
-        assertEquals(6, hostSas.length)
+        assertEquals(16, hostSas.length)
     }
 
     @Test
@@ -115,6 +115,8 @@ class PairingProtocolTest {
             }
         ).awaitAll()
 
+        assertTrue(host.devices.peer(joiner.deviceId)?.pqRequired == true)
+        assertTrue(joiner.devices.peer(host.deviceId)?.pqRequired == true)
         joiner.items.load()
 
         val (a, b) = connectedPipes()
@@ -239,6 +241,48 @@ class PairingProtocolTest {
         assertNotNull(decoded)
         assertEquals(offer.deviceId, decoded.deviceId)
         assertContentEquals(offer.pairingNonce, decoded.pairingNonce)
+    }
+
+    @Test
+    fun `hybrid peers never recreate a missing ratchet as a legacy session`() = runTest {
+        val host = newNode("host", this)
+        val joiner = newNode("joiner", this)
+        val vaultId = host.vault.vaultId()!!
+        val hostOffer = offerFor(host, vaultId)
+        val joinerOffer = offerFor(joiner, vaultId)
+        val (hostPipe, joinerPipe) = connectedPipes()
+        val outcomes = listOf(
+            async { protocolFor(host).host(hostPipe, hostOffer) { true } },
+            async { protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner") { true } }
+        ).awaitAll()
+        assertTrue(outcomes.all { it is PairingOutcome.Paired })
+        val frame = assertNotNull(host.sessions.seal(joiner.deviceId, byteArrayOf(7)))
+        val headerLength = (0..3).fold(0) { value, index -> (value shl 8) or (frame[index].toInt() and 255) }
+        val header = net.wault.crypto.DoubleRatchet.Header.decode(frame.copyOfRange(4, 4 + headerLength))
+        assertNotNull(assertNotNull(header).mlkemCt)
+        joiner.db.waultDbQueries.deleteRatchetSession(host.deviceId)
+        assertNull(joiner.sessions.open(host.deviceId, frame))
+        assertNull(joiner.sessions.seal(host.deviceId, byteArrayOf(8)))
+    }
+
+    @Test
+    fun `legacy offer cannot receive a data key or prompt approval`() = runTest {
+        val host = newNode("host", this)
+        val legacy = newNode("legacy", this)
+        val vaultId = host.vault.vaultId()!!
+        val (hostPipe, legacyPipe) = connectedPipes()
+        val legacyOffer = PairingMessage.Offer(offerFor(legacy, vaultId))
+        legacyPipe.send(kotlinx.serialization.json.Json.encodeToString(
+            PairingMessage.serializer(), legacyOffer
+        ).encodeToByteArray())
+        val outcome = protocolFor(host).host(hostPipe, offerFor(host, vaultId)) {
+            error("Legacy peer must not reach local approval")
+        }
+        assertIs<PairingOutcome.Failed>(outcome)
+        assertTrue(outcome.reason.contains("Update"))
+        hostPipe.close()
+        assertNull(legacyPipe.receive())
+        assertTrue(host.devices.peers().isEmpty())
     }
 
     @Test

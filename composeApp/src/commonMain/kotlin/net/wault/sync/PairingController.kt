@@ -1,5 +1,7 @@
 package net.wault.sync
 
+import kotlinx.coroutines.CancellationException
+
 import net.wault.device.DeviceManager
 import net.wault.security.Vault
 import net.wault.transport.ConnectionRegistry
@@ -67,8 +69,12 @@ class PairingController(
 
         sync.pairingAcceptor = { connection ->
             _state.value = PairingState.Connecting
-            val outcome = protocol.host(connection, offer) { sas ->
-                awaitConfirmation(sas)
+            val outcome = try {
+                protocol.host(connection, offer) { sas -> awaitConfirmation(sas) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                PairingOutcome.Failed("Wault v2 pairing failed")
             }
             applyOutcome(outcome)
         }
@@ -77,7 +83,10 @@ class PairingController(
     suspend fun join(scanned: String, masterPassword: String) {
         val peerOffer = pairing.decodeOffer(scanned)
         if (peerOffer == null) {
-            _state.value = PairingState.Error("that is not a Wault pairing code")
+            _state.value = PairingState.Error(
+                if (scanned.trim().startsWith("wault://pair?d=")) "Update both devices to Wault pairing v2"
+                else "that is not a Wault pairing code"
+            )
             return
         }
 
@@ -103,11 +112,14 @@ class PairingController(
                 protocol.join(connection, peerOffer, myOffer, masterPassword) { sas ->
                     awaitConfirmation(sas)
                 }
-            }.getOrElse { PairingOutcome.Failed(it.message ?: "pairing failed") }
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                PairingOutcome.Failed("Wault v2 pairing failed")
+            }
             runCatching { connection.close() }
             applyOutcome(outcome)
             if (outcome is PairingOutcome.Paired) return
-            if (outcome is PairingOutcome.Declined || outcome is PairingOutcome.PeerDeclined) return
+            if (outcome is PairingOutcome.Declined || outcome is PairingOutcome.PeerDeclined || outcome is PairingOutcome.Failed) return
         }
 
         if (_state.value !is PairingState.Done) {

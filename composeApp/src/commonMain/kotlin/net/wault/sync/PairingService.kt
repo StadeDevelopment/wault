@@ -1,6 +1,8 @@
 package net.wault.sync
 
 import net.wault.crypto.CryptoApi
+import net.wault.crypto.PqCrypto
+import net.wault.crypto.platformPq
 import net.wault.crypto.base64UrlToBytes
 import net.wault.crypto.toBase64Url
 import net.wault.crypto.zero
@@ -23,7 +25,7 @@ sealed interface PairingResult {
     data object Undecryptable : PairingResult
 }
 
-class PairingService(private val crypto: CryptoApi) {
+class PairingService(private val crypto: CryptoApi, private val pq: PqCrypto = platformPq()) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -45,14 +47,41 @@ class PairingService(private val crypto: CryptoApi) {
     )
 
     fun encodeOffer(offer: PairingOffer): String =
-        "wault://pair?d=" + json.encodeToString(PairingOffer.serializer(), offer).encodeToByteArray().toBase64Url()
+        "wault://pair-v2?d=" + json.encodeToString(PairingOffer.serializer(), offer).encodeToByteArray().toBase64Url()
 
     fun decodeOffer(scanned: String): PairingOffer? {
-        val encoded = scanned.trim().substringAfter("wault://pair?d=", "").takeIf { it.isNotEmpty() } ?: return null
-        return runCatching {
-            json.decodeFromString(PairingOffer.serializer(), encoded.base64UrlToBytes().decodeToString())
-        }.getOrNull()
+        val code = scanned.trim()
+        val prefix = "wault://pair-v2?d="
+        if (!code.startsWith(prefix) || code.length > 5500) return null
+        return runCatching { decodeMetadata(code.removePrefix(prefix).base64UrlToBytes()) }.getOrNull()
     }
+
+    internal fun encodeMetadata(offer: PairingOffer): ByteArray =
+        json.encodeToString(PairingOffer.serializer(), offer).encodeToByteArray()
+
+    internal fun decodeMetadata(bytes: ByteArray): PairingOffer? {
+        if (bytes.size !in 1..4096) return null
+        val offer = runCatching { json.decodeFromString(PairingOffer.serializer(), bytes.decodeToString()) }
+            .getOrNull() ?: return null
+        return offer.takeIf {
+            it.signingKey.size == 32 && it.agreementKey.size == 32 && it.pairingNonce.size == 32 &&
+                it.deviceId.length in 1..128 && encodeMetadata(it).contentEquals(bytes)
+        }
+    }
+
+    internal fun hybrid(local: LocalDevice, host: PairingOffer, joiner: PairingOffer, role: HybridRole): HybridPairingV2 {
+        val peer = if (role == HybridRole.Host) joiner else host
+        val hostBytes = encodeMetadata(host)
+        val joinerBytes = encodeMetadata(joiner)
+        val length = byteArrayOf((hostBytes.size ushr 8).toByte(), hostBytes.size.toByte())
+        require(hostBytes.size <= 4096 && joinerBytes.size <= 4096)
+        return HybridPairingV2(crypto, pq, local, peer.signingKey, peer.agreementKey, role, length + hostBytes + joinerBytes)
+    }
+
+    internal fun ratchet() = net.wault.crypto.DoubleRatchet(crypto, pq)
+
+    internal fun verifyReceipt(expected: ByteArray, actual: ByteArray) =
+        crypto.constantTimeEquals(expected, actual)
 
     fun sessionKey(local: LocalDevice, peer: PairingOffer, localNonce: ByteArray): ByteArray {
         val shared = crypto.keyAgreement(local.agreement.privateKey, peer.agreementKey)

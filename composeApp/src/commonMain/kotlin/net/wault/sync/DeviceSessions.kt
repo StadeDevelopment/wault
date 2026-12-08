@@ -42,7 +42,7 @@ class DeviceSessions(
         lockFor(peerDeviceId).withLock {
             val peer = devices.peer(peerDeviceId) ?: return@withLock null
             val state = loadOrInit(devices.localDevice(), peer) ?: return@withLock null
-            val out = ratchet.decrypt(state, frame, associatedData(devices.localDevice(), peer))
+            val out = ratchet.decrypt(state, frame, associatedData(devices.localDevice(), peer), peer.pqRequired)
             if (out != null) persist(peerDeviceId, state)
             out
         }
@@ -77,6 +77,10 @@ class DeviceSessions(
                     )
                 }.getOrNull()
             }
+
+        if (peer.pqRequired && (restored?.sendChainKey == null || restored.recvChainKey == null ||
+                restored.mlkemSendPriv.isEmpty() || restored.mlkemRecvPub == null)
+        ) return null
 
         val state = if (restored != null && restored.sendChainKey != null && restored.recvChainKey != null) {
             restored

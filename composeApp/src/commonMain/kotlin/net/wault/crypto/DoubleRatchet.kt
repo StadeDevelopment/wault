@@ -138,7 +138,7 @@ class DoubleRatchet(
         return out
     }
 
-    fun decrypt(state: State, frame: ByteArray, associatedData: ByteArray = ByteArray(0)): ByteArray? {
+    fun decrypt(state: State, frame: ByteArray, associatedData: ByteArray = ByteArray(0), requirePq: Boolean = false): ByteArray? {
         if (frame.size < 4) return null
         val headerLen = readInt(frame, 0)
         if (headerLen < 11 + 32 || headerLen > frame.size - 4) return null
@@ -159,6 +159,9 @@ class DoubleRatchet(
             header.counter < state.recvCounter
         ) return null
 
+        val startsNewStep = state.dhRecvPub?.contentEquals(header.dhPub) != true
+        if (requirePq && startsNewStep && (header.mlkemCt == null || header.mlkemPub == null)) return null
+
         val incomingKemSs = if (header.mlkemCt == null) {
             ByteArray(0)
         } else {
@@ -169,7 +172,7 @@ class DoubleRatchet(
 
         val snapshot = snapshotState(state)
 
-        if (state.dhRecvPub == null || !header.dhPub.contentEquals(state.dhRecvPub!!)) {
+        if (startsNewStep) {
             skipMessageKeys(state, header.previousCounter)
             try {
                 dhRatchet(state, header, incomingKemSs)

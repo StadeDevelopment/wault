@@ -1,15 +1,21 @@
 package net.wault.sync
 
 import net.wault.crypto.zero
+import net.wault.crypto.RatchetSerializer
+import net.wault.crypto.RatchetSnapshot
 import net.wault.device.DeviceManager
 import net.wault.security.Vault
 import net.wault.transport.Connection
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-const val PAIRING_HELLO = "WAULT-PAIR/1"
+const val PAIRING_HELLO = "WAULT-PAIR/2"
+internal const val LEGACY_PAIRING_HELLO = "WAULT-PAIR/1"
+internal const val PAIRING_UPDATE_REQUIRED = "WAULT-PAIR-UPDATE-REQUIRED"
 private const val STEP_TIMEOUT_MS = 30_000L
 private const val CONFIRM_TIMEOUT_MS = 180_000L
 
@@ -56,52 +62,65 @@ class PairingProtocol(
     private val vault: Vault,
     private val localItemCount: () -> Int = { 0 }
 ) {
-    private val json = Json { ignoreUnknownKeys = true; classDiscriminator = "kind" }
+    private val json = Json { encodeDefaults = true }
+    private val persistence = Mutex()
 
     suspend fun host(
         connection: Connection,
         myOffer: PairingOffer,
         confirm: suspend (String) -> Boolean
     ): PairingOutcome {
-        val peerOffer = (receive(connection, STEP_TIMEOUT_MS) as? PairingMessage.Offer)?.offer
-            ?: return PairingOutcome.Failed("no pairing offer received")
-
-        if (peerOffer.deviceId == myOffer.deviceId) {
-            return PairingOutcome.Failed("that device is already this device")
-        }
-
-        val sessionKey = pairing.sessionKey(devices.localDevice(), peerOffer, myOffer.pairingNonce)
+        val metadata = receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut
+        val peer = pairing.decodeMetadata(metadata)
+            ?: return PairingOutcome.Failed("Update both devices to Wault pairing v2")
+        if (!eligible(myOffer, peer)) return PairingOutcome.Failed("This device cannot be paired")
+        val exchange = pairing.hybrid(devices.localDevice(), myOffer, peer, HybridRole.Host)
         try {
-            val (initiator, responder) = ordered(myOffer, peerOffer)
-            val sas = pairing.shortAuthString(sessionKey, initiator, responder)
-
-            if (!confirm(sas)) {
-                send(connection, PairingMessage.Confirm(false))
-                return PairingOutcome.Declined
+            val remote = HybridPairingWire.decodeOffer(receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut)
+                ?: return PairingOutcome.Failed("Invalid Wault v2 offer")
+            connection.send(HybridPairingWire.encodeOffer(exchange.offer()))
+            val localContribution = exchange.contribute(remote)
+            connection.send(HybridPairingWire.encodeContribution(localContribution))
+            val contribution = HybridPairingWire.decodeContribution(receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut)
+                ?: return PairingOutcome.Failed("Invalid Wault v2 contribution")
+            val result = exchange.finish(contribution)
+            try {
+                val approved = confirm(result.comparisonCode())
+                result.decideLocalApproval(approved)
+                if (!approved) {
+                    connection.send(declined)
+                    return PairingOutcome.Declined
+                }
+                connection.send(result.confirmation())
+                val proof = receive(connection, CONFIRM_TIMEOUT_MS) ?: return PairingOutcome.TimedOut
+                if (proof.contentEquals(declined)) return PairingOutcome.PeerDeclined
+                if (!result.confirmPeer(proof)) return PairingOutcome.Failed("Peer confirmation failed")
+                val generation = vault.keyGeneration()
+                val receipt = result.receipt(proof)
+                val root = result.persistentRoot(proof)
+                try {
+                    val state = snapshot(result, proof)
+                    try {
+                        val sealed = vault.withDataKey { result.sealVaultKey(it, generation, proof) }
+                        connection.send(transfer(generation, sealed))
+                        val reply = receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut
+                        if (!pairing.verifyReceipt(receipt, reply)) return PairingOutcome.Failed("Pairing receipt failed")
+                        persistence.withLock {
+                            devices.rememberHybrid(peer, root, remote.ratchetKem, state, true, generation)
+                        }
+                        return PairingOutcome.Paired(peer.deviceId, peer.label)
+                    } finally {
+                        state.zero()
+                    }
+                } finally {
+                    root.zero()
+                    receipt.zero()
+                }
+            } finally {
+                result.destroy()
             }
-            send(connection, PairingMessage.Confirm(true))
-
-            val peerConfirm = receive(connection, CONFIRM_TIMEOUT_MS) as? PairingMessage.Confirm
-                ?: return PairingOutcome.TimedOut
-            if (!peerConfirm.accepted) return PairingOutcome.PeerDeclined
-
-            val transcript = pairing.transcript(initiator, responder)
-            val sealedDataKey = vault.withDataKey { dataKey ->
-                pairing.sealDataKey(sessionKey, dataKey, transcript)
-            }
-            send(
-                connection,
-                PairingMessage.KeyTransfer(sealedDataKey, vault.keyGeneration())
-            )
-
-            val complete = receive(connection, STEP_TIMEOUT_MS) as? PairingMessage.Complete
-                ?: return PairingOutcome.TimedOut
-            if (!complete.accepted) return PairingOutcome.PeerDeclined
-
-            remember(peerOffer, myOffer, sessionKey, transcript)
-            return PairingOutcome.Paired(peerOffer.deviceId, peerOffer.label)
         } finally {
-            sessionKey.zero()
+            exchange.abort()
         }
     }
 
@@ -112,94 +131,96 @@ class PairingProtocol(
         masterPassword: String,
         confirm: suspend (String) -> Boolean
     ): PairingOutcome {
-        if (peerOffer.deviceId == myOffer.deviceId) {
-            return PairingOutcome.Failed("that code came from this device")
-        }
-        if (localItemCount() > 0) {
-            return PairingOutcome.Failed("this device already holds items; joining would discard them")
+        if (!eligible(myOffer, peerOffer)) return PairingOutcome.Failed("This device cannot be paired")
+        if (localItemCount() > 0 || devices.activePeers().isNotEmpty()) {
+            return PairingOutcome.Failed("This device already contains items or peers")
         }
 
-        send(connection, PairingMessage.Offer(myOffer))
-
-        val sessionKey = pairing.sessionKey(devices.localDevice(), peerOffer, myOffer.pairingNonce)
+        val exchange = pairing.hybrid(devices.localDevice(), peerOffer, myOffer, HybridRole.Joiner)
         try {
-            val (initiator, responder) = ordered(myOffer, peerOffer)
-            val sas = pairing.shortAuthString(sessionKey, initiator, responder)
-
-            val peerConfirm = receive(connection, CONFIRM_TIMEOUT_MS) as? PairingMessage.Confirm
-                ?: return PairingOutcome.TimedOut
-            if (!peerConfirm.accepted) return PairingOutcome.PeerDeclined
-
-            if (!confirm(sas)) {
-                send(connection, PairingMessage.Confirm(false))
-                return PairingOutcome.Declined
+            connection.send(pairing.encodeMetadata(myOffer))
+            connection.send(HybridPairingWire.encodeOffer(exchange.offer()))
+            val frame = receive(connection, STEP_TIMEOUT_MS)
+                ?: return PairingOutcome.Failed("No Wault v2 response. Check the connection and update both devices")
+            if (frame.contentEquals(PAIRING_UPDATE_REQUIRED.encodeToByteArray())) {
+                return PairingOutcome.Failed("Update both devices to Wault pairing v2")
             }
-            send(connection, PairingMessage.Confirm(true))
-
-            val transfer = receive(connection, STEP_TIMEOUT_MS) as? PairingMessage.KeyTransfer
-                ?: return PairingOutcome.TimedOut
-
-            val transcript = pairing.transcript(initiator, responder)
-            val dataKey = pairing.openDataKey(sessionKey, transfer.sealedDataKey, transcript)
-            if (dataKey == null) {
-                send(connection, PairingMessage.Complete(false))
-                return PairingOutcome.Failed("the vault key could not be opened")
-            }
-
-            val identity = devices.exportLocalIdentity()
+            val remote = HybridPairingWire.decodeOffer(frame)
+                ?: return PairingOutcome.Failed("Invalid Wault v2 offer")
+            val hostContribution = HybridPairingWire.decodeContribution(receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut)
+                ?: return PairingOutcome.Failed("Invalid Wault v2 contribution")
+            val contribution = exchange.contribute(remote)
+            connection.send(HybridPairingWire.encodeContribution(contribution))
+            val result = exchange.finish(hostContribution)
             try {
-                vault.adoptDataKey(dataKey, masterPassword, transfer.generation)
+                val proof = receive(connection, CONFIRM_TIMEOUT_MS) ?: return PairingOutcome.TimedOut
+                if (proof.contentEquals(declined)) return PairingOutcome.PeerDeclined
+                val approved = confirm(result.comparisonCode())
+                result.decideLocalApproval(approved)
+                if (!approved) {
+                    connection.send(declined)
+                    return PairingOutcome.Declined
+                }
+                if (!result.confirmPeer(proof)) return PairingOutcome.Failed("Peer confirmation failed")
+                val receipt = result.receipt(proof)
+                val root = result.persistentRoot(proof)
+                try {
+                    val state = snapshot(result, proof)
+                    try {
+                        connection.send(result.confirmation())
+                        val transfer = receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut
+                        if (transfer.size != 64) return PairingOutcome.Failed("Invalid Wault v2 key transfer")
+                        val generation = (0..3).fold(0) { value, index ->
+                            (value shl 8) or (transfer[index].toInt() and 255)
+                        }
+                        val dataKey = result.openVaultKey(transfer.copyOfRange(4, 64), generation, proof)
+                            ?: return PairingOutcome.Failed("Vault key authentication failed")
+                        try {
+                            persistence.withLock {
+                                if (localItemCount() > 0 || devices.activePeers().isNotEmpty() ||
+                                    devices.hasPairingRecord(peerOffer.deviceId)
+                                ) return PairingOutcome.Failed("Local vault changed while pairing")
+                                val identity = devices.exportLocalIdentity()
+                                vault.adoptDataKey(dataKey, masterPassword, generation)
+                                devices.restoreLocalIdentity(identity)
+                                devices.rememberHybrid(peerOffer, root, remote.ratchetKem, state, false, generation)
+                            }
+                        } finally {
+                            dataKey.zero()
+                        }
+                        connection.send(receipt.copyOf())
+                        return PairingOutcome.Paired(peerOffer.deviceId, peerOffer.label)
+                    } finally {
+                        state.zero()
+                    }
+                } finally {
+                    root.zero()
+                    receipt.zero()
+                }
             } finally {
-                dataKey.zero()
+                result.destroy()
             }
-            devices.restoreLocalIdentity(identity)
-
-            remember(peerOffer, myOffer, sessionKey, transcript, transfer.generation)
-            send(connection, PairingMessage.Complete(true))
-            return PairingOutcome.Paired(peerOffer.deviceId, peerOffer.label)
         } finally {
-            sessionKey.zero()
+            exchange.abort()
         }
     }
 
-    private fun remember(
-        peerOffer: PairingOffer,
-        myOffer: PairingOffer,
-        sessionKey: ByteArray,
-        transcript: ByteArray,
-        generation: Int = vault.keyGeneration()
-    ) {
-        val (initiator, _) = ordered(myOffer, peerOffer)
-        val rootKey = pairing.rootKeyFor(sessionKey, transcript)
-        try {
-            devices.remember(
-                id = peerOffer.deviceId,
-                label = peerOffer.label,
-                platform = peerOffer.platform,
-                signingKey = peerOffer.signingKey,
-                agreementKey = peerOffer.agreementKey,
-                rootKey = rootKey,
-                isInitiator = initiator.deviceId == myOffer.deviceId,
-                onionAddress = peerOffer.onionAddress,
-                lanAddress = peerOffer.lanHint,
-                keyGeneration = generation
-            )
-        } finally {
-            rootKey.zero()
-        }
-    }
+    private fun eligible(local: PairingOffer, peer: PairingOffer): Boolean =
+        local.vaultId == peer.vaultId && local.deviceId != peer.deviceId && !devices.hasPairingRecord(peer.deviceId)
 
-    private fun ordered(a: PairingOffer, b: PairingOffer): Pair<PairingOffer, PairingOffer> =
-        if (a.deviceId <= b.deviceId) a to b else b to a
+    private fun snapshot(result: HybridPairingResult, proof: ByteArray): ByteArray =
+        json.encodeToString(
+            RatchetSnapshot.serializer(),
+            RatchetSerializer.toSnapshot(result.initializeRatchet(pairing.ratchet(), proof))
+        ).encodeToByteArray()
 
-    private suspend fun send(connection: Connection, message: PairingMessage) {
-        connection.send(json.encodeToString(PairingMessage.serializer(), message).encodeToByteArray())
-    }
+    private fun transfer(generation: Int, sealed: ByteArray): ByteArray =
+        ByteArray(4) { (generation ushr (24 - it * 8)).toByte() } + sealed
 
-    private suspend fun receive(connection: Connection, timeoutMs: Long): PairingMessage? {
-        val frame = withTimeoutOrNull(timeoutMs) { connection.receive() } ?: return null
-        return runCatching {
-            json.decodeFromString(PairingMessage.serializer(), frame.decodeToString())
-        }.getOrNull()
+    private suspend fun receive(connection: Connection, timeout: Long): ByteArray? =
+        withTimeoutOrNull(timeout) { connection.receive() }
+
+    private companion object {
+        val declined = byteArrayOf(0)
     }
 }
