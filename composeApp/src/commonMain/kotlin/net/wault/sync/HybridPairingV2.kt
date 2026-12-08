@@ -172,6 +172,7 @@ internal class HybridPairingResult(
 ) {
     private var destroyed = false
     private var ratchetInitialized = false
+    private var vaultTransferred = false
     private var locallyApproved = false
 
     fun comparisonCode(): String {
@@ -200,10 +201,12 @@ internal class HybridPairingResult(
     }
 
     fun confirmPeer(proof: ByteArray): Boolean {
-        if (!locallyApproved || destroyed || proof.size != 32) return false
+        if (!locallyApproved || destroyed) return false
         val expected = derive(if (host) "confirm-joiner" else "confirm-host")
         try {
-            return crypto.constantTimeEquals(expected, proof)
+            val valid = proof.size == 32 && crypto.constantTimeEquals(expected, proof)
+            if (!valid) destroy()
+            return valid
         } finally {
             expected.zero()
         }
@@ -215,35 +218,48 @@ internal class HybridPairingResult(
     ): DoubleRatchet.State {
         check(!ratchetInitialized)
         require(confirmPeer(confirmation))
-        ratchetInitialized = true
         val root = derive("ratchet-root")
         try {
-            return ratchet.initSymmetric(
+            val state = ratchet.initSymmetric(
                 root, ownDh, peerDh, host,
                 KeyPair(ratchetKem.publicKey.copyOf(), ratchetKem.privateKey.copyOf()), peerRatchetKem
             )
+            ratchetInitialized = true
+            ratchetKem.privateKey.zero()
+            finishIfComplete()
+            return state
+        } catch (failure: Throwable) {
+            destroy()
+            throw failure
         } finally {
             root.zero()
         }
     }
 
     fun sealVaultKey(dataKey: ByteArray, generation: Int, proof: ByteArray): ByteArray {
-        require(host && generation >= 0 && dataKey.size == 32 && confirmPeer(proof))
+        require(!vaultTransferred && host && generation >= 0 && dataKey.size == 32 && confirmPeer(proof))
         val key = derive("vault-transfer")
         try {
             val nonce = crypto.randomBytes(12)
-            return nonce + crypto.aeadSeal(key, nonce, dataKey, vaultTransferContext(generation))
+            val payload = nonce + crypto.aeadSeal(key, nonce, dataKey, vaultTransferContext(generation))
+            vaultTransferred = true
+            finishIfComplete()
+            return payload
         } finally {
             key.zero()
         }
     }
 
     fun openVaultKey(payload: ByteArray, generation: Int, proof: ByteArray): ByteArray? {
-        if (host || generation < 0 || payload.size != 60 || !confirmPeer(proof)) return null
+        if (vaultTransferred || host || generation < 0 || payload.size != 60 || !confirmPeer(proof)) return null
         val key = derive("vault-transfer")
         try {
             val nonce = payload.copyOfRange(0, 12)
-            return crypto.aeadOpen(key, nonce, payload.copyOfRange(12, payload.size), vaultTransferContext(generation))
+            val dataKey = crypto.aeadOpen(key, nonce, payload.copyOfRange(12, payload.size), vaultTransferContext(generation))
+                ?: return null
+            vaultTransferred = true
+            finishIfComplete()
+            return dataKey
         } finally {
             key.zero()
         }
@@ -253,6 +269,10 @@ internal class HybridPairingResult(
         frame("wault-pair-v2-vault-transfer", transcript, ByteArray(4) { index ->
             (generation ushr (24 - index * 8)).toByte()
         })
+
+    private fun finishIfComplete() {
+        if (vaultTransferred && ratchetInitialized) destroy()
+    }
 
     fun destroy() {
         destroyed = true

@@ -38,7 +38,6 @@ class HybridPairingV2Test {
             a.decideLocalApproval(true)
             b.decideLocalApproval(true)
             val ratchet = DoubleRatchet(crypto, pq)
-            assertFailsWith<IllegalArgumentException> { a.initializeRatchet(ratchet, a.confirmation()) }
             val sending = a.initializeRatchet(ratchet, b.confirmation())
             val receiving = b.initializeRatchet(ratchet, a.confirmation())
             assertNotNull(sending.pendingKemCiphertext)
@@ -67,11 +66,16 @@ class HybridPairingV2Test {
             a.decideLocalApproval(true)
             b.decideLocalApproval(true)
             val syntheticKey = ByteArray(32) { 9 }
-            assertFailsWith<IllegalArgumentException> { a.sealVaultKey(syntheticKey, 2, a.confirmation()) }
             val payload = a.sealVaultKey(syntheticKey, 0, b.confirmation())
             assertNull(b.openVaultKey(payload, 3, a.confirmation()))
-            assertNull(b.openVaultKey(payload, 0, b.confirmation()))
-            assertContentEquals(syntheticKey, b.openVaultKey(payload, 0, a.confirmation()))
+            val hostProof = a.confirmation()
+            val joinerProof = b.confirmation()
+            assertContentEquals(syntheticKey, b.openVaultKey(payload, 0, hostProof))
+            assertNull(b.openVaultKey(payload, 0, hostProof))
+            a.initializeRatchet(DoubleRatchet(crypto, pq), joinerProof)
+            b.initializeRatchet(DoubleRatchet(crypto, pq), hostProof)
+            assertFailsWith<IllegalStateException> { a.confirmation() }
+            assertFailsWith<IllegalStateException> { b.confirmation() }
         } finally {
             a.destroy()
             b.destroy()
@@ -101,6 +105,28 @@ class HybridPairingV2Test {
             a.decideLocalApproval(false)
             assertFailsWith<IllegalStateException> { a.decideLocalApproval(true) }
             assertFalse(a.confirmPeer(proof))
+        } finally {
+            a.destroy()
+            b.destroy()
+        }
+    }
+
+    @Test
+    fun invalidPeerProofPermanentlyClosesApprovedSession() {
+        val host = device("host")
+        val joiner = device("joiner")
+        val left = pairing(host, joiner, HybridRole.Host)
+        val right = pairing(joiner, host, HybridRole.Joiner)
+        val aContribution = left.contribute(right.offer())
+        val bContribution = right.contribute(left.offer())
+        val a = left.finish(bContribution)
+        val b = right.finish(aContribution)
+        try {
+            a.decideLocalApproval(true)
+            b.decideLocalApproval(true)
+            assertFalse(a.confirmPeer(a.confirmation()))
+            assertFalse(a.confirmPeer(b.confirmation()))
+            assertFailsWith<IllegalStateException> { a.confirmation() }
         } finally {
             a.destroy()
             b.destroy()
