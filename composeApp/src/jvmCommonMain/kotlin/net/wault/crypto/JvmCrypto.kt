@@ -129,5 +129,3 @@ class JvmCrypto : CryptoApi {
 
     override fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)
 }
-
-actual fun platformCrypto(): CryptoApi = JvmCrypto()
