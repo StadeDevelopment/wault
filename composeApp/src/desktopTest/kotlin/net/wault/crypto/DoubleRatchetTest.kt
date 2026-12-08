@@ -9,6 +9,15 @@ import kotlin.test.assertTrue
 
 class DoubleRatchetTest {
 
+    @Test
+    fun truncatedFrameDoesNotAdvanceReceiveState() {
+        val (alice, bob) = pair()
+        val payload = "vault delta".encodeToByteArray()
+        val frame = ratchet.encrypt(alice, payload)
+        assertNull(ratchet.decrypt(bob, frame.copyOf(8)))
+        assertContentEquals(payload, ratchet.decrypt(bob, frame))
+    }
+
     private val crypto = platformCrypto()
     private val pq = platformPq()
     private val ratchet = DoubleRatchet(crypto, pq)
