@@ -2,6 +2,7 @@ package net.wault.sync
 
 import net.wault.transport.LinkNegotiationFailed
 import net.wault.crypto.zero
+import net.wault.crypto.platformCrypto
 import net.wault.device.DeviceManager
 import net.wault.security.Vault
 import net.wault.security.VaultRotation
@@ -22,8 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import net.wault.currentTimeMillis
 
-private const val HELLO_PREFIX = "WAULT/1 "
-private const val HELLO_SEPARATOR = "|"
+private const val LEGACY_SYNC_PREFIX = "WAULT/1 "
 private const val HANDSHAKE_TIMEOUT_MS = 20_000L
 private const val EXCHANGE_TIMEOUT_MS = 60_000L
 private const val SYNC_INTERVAL_MS = 120_000L
@@ -37,7 +37,6 @@ class SyncService(
     private val vault: Vault,
     private val rotation: VaultRotation,
     private val scope: CoroutineScope,
-    private val localDeviceId: () -> String,
     private val isEnabled: () -> Boolean,
     private val clock: () -> Long = { currentTimeMillis() }
 ) {
@@ -60,6 +59,7 @@ class SyncService(
     internal fun statusOf(peerId: String): PeerSyncStatus =
         statuses.value[peerId] ?: PeerSyncStatus()
 
+    private val peerAuth = SyncPeerAuth(platformCrypto())
     private val exchangeLocks = mutableMapOf<String, Mutex>()
     private val locksMutex = Mutex()
     private var running = false
@@ -169,7 +169,11 @@ class SyncService(
             return
         }
 
-        runCatching { respond(connection, text) }
+        if (text.startsWith(LEGACY_SYNC_PREFIX)) {
+            runCatching { connection.send(PAIRING_UPDATE_REQUIRED.encodeToByteArray()) }
+        } else {
+            runCatching { exchangeAuthenticated(connection, null, false, first) }
+        }
         runCatching { connection.close() }
     }
 
@@ -185,19 +189,10 @@ class SyncService(
         return connection
     }
 
-    private fun helloPayload(): ByteArray {
-        val advertised = transports.all().flatMap { plugin ->
+    private fun addressPayload(): ByteArray =
+        transports.all().flatMap { plugin ->
             runCatching { plugin.selfAddresses() }.getOrDefault(emptyList())
-        }.distinct()
-        val suffix = if (advertised.isEmpty()) "" else HELLO_SEPARATOR + advertised.joinToString(",")
-        return (HELLO_PREFIX + localDeviceId() + suffix).encodeToByteArray()
-    }
-
-    internal fun advertisedAddresses(helloBody: String): List<String> =
-        helloBody.substringAfter(HELLO_SEPARATOR, "")
-            .split(',')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+        }.distinct().joinToString(",").encodeToByteArray()
 
     private fun rememberAddresses(peerId: String, advertised: List<String>) {
         if (advertised.isEmpty()) return
@@ -218,72 +213,55 @@ class SyncService(
         }
     }
 
-    private suspend fun respond(connection: Connection, helloText: String): Boolean {
-        if (!isEnabled()) return false
-        if (!helloText.startsWith(HELLO_PREFIX)) return false
-        val body = helloText.removePrefix(HELLO_PREFIX).trim()
-        val claimedId = body.substringBefore(HELLO_SEPARATOR).trim()
-        if (claimedId.isEmpty() || devices.peer(claimedId) == null) return false
-        val advertised = advertisedAddresses(body)
-
-        runCatching { connection.send(helloPayload()) }.getOrElse { return false }
-
-        val lock = lockFor(claimedId)
-        if (!lock.tryLock()) return false
-        val completed = try {
-            withTimeoutOrNull(EXCHANGE_TIMEOUT_MS) { runResponder(connection, claimedId) } ?: false
-        } finally {
-            lock.unlock()
-        }
-        if (completed) {
-            rememberAddresses(claimedId, advertised)
-            record(claimedId, SyncOutcome.Succeeded)
-        }
-        return completed
-    }
-
     internal suspend fun exchange(
         connection: Connection,
         expectedPeerId: String?,
         initiator: Boolean
+    ): Boolean = exchangeAuthenticated(connection, expectedPeerId, initiator, null)
+
+    private suspend fun exchangeAuthenticated(
+        connection: Connection,
+        expectedPeerId: String?,
+        initiator: Boolean,
+        firstFrame: ByteArray?
     ): Boolean {
         if (!isEnabled()) return false
-
-        val greeting = handshake(connection, expectedPeerId) ?: return false
-        val peerId = greeting.peerId
-        val lock = lockFor(peerId)
-        if (!lock.tryLock()) return false
-        val completed = try {
-            withTimeoutOrNull(EXCHANGE_TIMEOUT_MS) {
-                if (initiator) runInitiator(connection, peerId) else runResponder(connection, peerId)
-            } ?: false
+        val channel = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) {
+            val local = devices.localDevice()
+            if (initiator) {
+                val peer = expectedPeerId?.let(devices::peer) ?: return@withTimeoutOrNull null
+                peerAuth.initiate(connection, local, peer)
+            } else {
+                val first = firstFrame ?: connection.receive() ?: return@withTimeoutOrNull null
+                val claimed = SyncPeerAuth.claimedPeer(first) ?: return@withTimeoutOrNull null
+                if (expectedPeerId != null && expectedPeerId != claimed) return@withTimeoutOrNull null
+                val peer = devices.peer(claimed) ?: return@withTimeoutOrNull null
+                peerAuth.respond(connection, first, local, peer)
+            }
+        } ?: return false
+        val peerId = channel.peerId
+        try {
+            val advertised = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) {
+                channel.exchangeAddresses(connection, addressPayload())
+            } ?: return false
+            val lock = lockFor(peerId)
+            if (!lock.tryLock()) return false
+            val completed = try {
+                withTimeoutOrNull(EXCHANGE_TIMEOUT_MS) {
+                    if (initiator) runInitiator(connection, peerId) else runResponder(connection, peerId)
+                } ?: false
+            } finally {
+                lock.unlock()
+            }
+            if (completed) {
+                val addresses = advertised.decodeToString().split(',').map(String::trim).filter(String::isNotEmpty)
+                rememberAddresses(peerId, addresses)
+                record(peerId, SyncOutcome.Succeeded)
+            }
+            return completed
         } finally {
-            lock.unlock()
+            channel.close()
         }
-        if (completed) {
-            rememberAddresses(peerId, greeting.addresses)
-            record(peerId, SyncOutcome.Succeeded)
-        }
-        return completed
-    }
-
-    private data class Greeting(val peerId: String, val addresses: List<String>)
-
-    private suspend fun handshake(connection: Connection, expectedPeerId: String?): Greeting? {
-        runCatching { connection.send(helloPayload()) }.getOrElse {
-            if (it is LinkNegotiationFailed) throw it
-            return null
-        }
-
-        val reply = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) { connection.receive() } ?: return null
-        val text = reply.decodeToString()
-        if (!text.startsWith(HELLO_PREFIX)) return null
-        val body = text.removePrefix(HELLO_PREFIX).trim()
-        val claimedId = body.substringBefore(HELLO_SEPARATOR).trim()
-        if (claimedId.isEmpty()) return null
-        if (expectedPeerId != null && claimedId != expectedPeerId) return null
-        if (devices.peer(claimedId) == null) return null
-        return Greeting(claimedId, advertisedAddresses(body))
     }
 
     private suspend fun runInitiator(connection: Connection, peerId: String): Boolean {

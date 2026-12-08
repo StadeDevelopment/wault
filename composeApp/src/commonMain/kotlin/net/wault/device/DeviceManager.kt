@@ -1,6 +1,7 @@
 package net.wault.device
 
 import net.wault.crypto.CryptoApi
+import net.wault.crypto.zero
 import net.wault.crypto.KeyPair
 import net.wault.crypto.toHex
 import net.wault.db.WaultDb
@@ -22,6 +23,8 @@ data class LocalDevice(
     val signing: KeyPair,
     val agreement: KeyPair
 )
+
+internal const val PAIRING_COMMIT = "pairing.v2.commit"
 
 data class PeerDevice(
     val id: String,
@@ -144,6 +147,12 @@ class DeviceManager(
     internal fun hasPairingRecord(id: String): Boolean =
         db.waultDbQueries.selectDevice(id).executeAsOneOrNull() != null
 
+    internal fun matchesPairingRecord(offer: net.wault.sync.PairingOffer): Boolean {
+        val row = db.waultDbQueries.selectDevice(offer.deviceId).executeAsOneOrNull() ?: return false
+        return row.revoked == 0L && row.signingKey.contentEquals(offer.signingKey) &&
+            row.agreementKey.contentEquals(offer.agreementKey)
+    }
+
     internal fun rememberHybrid(
         offer: net.wault.sync.PairingOffer,
         rootKey: ByteArray,
@@ -156,14 +165,65 @@ class DeviceManager(
         val id = offer.deviceId
         val queries = db.waultDbQueries
         queries.transaction {
-            check(queries.selectDevice(id).executeAsOneOrNull() == null)
+            val existing = queries.selectDevice(id).executeAsOneOrNull()
+            check(existing == null || matchesPairingRecord(offer))
+            val record = byteArrayOf(2) + rootKey + ratchetKem
+            val sealedRoot = try {
+                secretBox.seal(SecretBox.DEVICE_ROOT, id, record)
+            } finally {
+                record.zero()
+            }
             queries.upsertDevice(
-                id, offer.label, offer.platform, offer.signingKey, offer.agreementKey,
-                secretBox.seal(SecretBox.DEVICE_ROOT, id, byteArrayOf(2) + rootKey + ratchetKem),
-                if (isInitiator) 1L else 0L, offer.onionAddress, offer.lanHint, clock(), 0L, 0L, generation.toLong()
+                id, existing?.label ?: offer.label, existing?.platform ?: offer.platform,
+                offer.signingKey, offer.agreementKey, sealedRoot, if (isInitiator) 1L else 0L,
+                offer.onionAddress ?: existing?.onionAddress, offer.lanHint ?: existing?.lanAddress,
+                existing?.pairedAt ?: clock(), existing?.lastSyncedAt ?: 0L, 0L, generation.toLong()
             )
             queries.upsertRatchetSession(id, secretBox.seal(SecretBox.RATCHET_STATE, id, snapshot), clock())
         }
+        load()
+    }
+
+    internal fun commitJoinedPeer(
+        local: LocalDevice,
+        offer: net.wault.sync.PairingOffer,
+        root: ByteArray,
+        peerKem: ByteArray,
+        snapshot: ByteArray,
+        dataKey: ByteArray,
+        generation: Int,
+        marker: ByteArray
+    ) {
+        require(root.size == 32 && peerKem.size == 1184 && marker.size == 32)
+        val id = offer.deviceId
+        val queries = db.waultDbQueries
+        queries.transaction {
+            check(canAdoptPairedVault())
+            val rootRecord = byteArrayOf(2) + root + peerKem
+            val sealedRoot = try {
+                secretBox.sealWith(dataKey, generation, SecretBox.DEVICE_ROOT, id, rootRecord)
+            } finally {
+                rootRecord.zero()
+            }
+            queries.upsertDevice(
+                id, offer.label, offer.platform, offer.signingKey, offer.agreementKey, sealedRoot,
+                0L, offer.onionAddress, offer.lanHint, clock(), 0L, 0L, generation.toLong()
+            )
+            queries.upsertRatchetSession(id, secretBox.sealWith(dataKey, generation, SecretBox.RATCHET_STATE, id, snapshot), clock())
+            writeKv(KV_DEVICE_ID, local.id.encodeToByteArray())
+            writeKv(KV_DEVICE_LABEL, local.label.encodeToByteArray())
+            writeKeyPair(KV_SIGNING_KEYS, local.signing) { name, payload ->
+                secretBox.sealWith(dataKey, generation, SecretBox.DEVICE_KEYS, name, payload)
+            }
+            writeKeyPair(KV_AGREEMENT_KEYS, local.agreement) { name, payload ->
+                secretBox.sealWith(dataKey, generation, SecretBox.DEVICE_KEYS, name, payload)
+            }
+            writeKv(PAIRING_COMMIT, marker)
+        }
+    }
+
+    internal fun finishJoinedPeer() {
+        db.waultDbQueries.deleteKv(PAIRING_COMMIT)
         load()
     }
 
@@ -250,9 +310,19 @@ class DeviceManager(
         )
     }
 
-    private fun writeKeyPair(key: String, keyPair: KeyPair) {
+    private fun writeKeyPair(
+        key: String,
+        keyPair: KeyPair,
+        seal: (String, ByteArray) -> ByteArray = { name, payload ->
+            secretBox.seal(SecretBox.DEVICE_KEYS, name, payload)
+        }
+    ) {
         require(keyPair.publicKey.size < 256) { "public key too large to frame" }
         val payload = byteArrayOf(keyPair.publicKey.size.toByte()) + keyPair.publicKey + keyPair.privateKey
-        writeKv(key, secretBox.seal(SecretBox.DEVICE_KEYS, key, payload))
+        try {
+            writeKv(key, seal(key, payload))
+        } finally {
+            payload.zero()
+        }
     }
 }

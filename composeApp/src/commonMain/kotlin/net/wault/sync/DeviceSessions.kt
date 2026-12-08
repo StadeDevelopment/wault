@@ -1,6 +1,7 @@
 package net.wault.sync
 
 import net.wault.crypto.CryptoApi
+import net.wault.crypto.zero
 import net.wault.crypto.DoubleRatchet
 import net.wault.crypto.KeyPair
 import net.wault.crypto.PqCrypto
@@ -24,7 +25,9 @@ class DeviceSessions(
     private val clock: () -> Long
 ) {
     private val ratchet = DoubleRatchet(crypto, pq)
-    private val states = mutableMapOf<String, DoubleRatchet.State>()
+    private data class CachedSession(val rootDigest: ByteArray, val state: DoubleRatchet.State)
+
+    private val states = mutableMapOf<String, CachedSession>()
     private val locks = mutableMapOf<String, Mutex>()
     private val locksMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -34,8 +37,7 @@ class DeviceSessions(
             val peer = devices.peer(peerDeviceId) ?: return@withLock null
             val state = loadOrInit(devices.localDevice(), peer) ?: return@withLock null
             val out = ratchet.encrypt(state, plaintext, associatedData(devices.localDevice(), peer))
-            persist(peerDeviceId, state)
-            out
+            if (persist(peer, state)) out else null
         }
 
     suspend fun open(peerDeviceId: String, frame: ByteArray): ByteArray? =
@@ -43,8 +45,7 @@ class DeviceSessions(
             val peer = devices.peer(peerDeviceId) ?: return@withLock null
             val state = loadOrInit(devices.localDevice(), peer) ?: return@withLock null
             val out = ratchet.decrypt(state, frame, associatedData(devices.localDevice(), peer), peer.pqRequired)
-            if (out != null) persist(peerDeviceId, state)
-            out
+            if (out != null && persist(peer, state)) out else null
         }
 
     suspend fun forget(peerDeviceId: String) {
@@ -65,7 +66,8 @@ class DeviceSessions(
         locksMutex.withLock { locks.getOrPut(deviceId) { Mutex() } }
 
     private fun loadOrInit(local: LocalDevice, peer: PeerDevice): DoubleRatchet.State? {
-        states[peer.id]?.let { return it }
+        val rootDigest = crypto.hash(peer.rootKey)
+        states[peer.id]?.takeIf { it.rootDigest.contentEquals(rootDigest) }?.let { return it.state }
 
         val saved = db.waultDbQueries.selectRatchetSession(peer.id).executeAsOneOrNull()
         val restored = saved?.state
@@ -93,18 +95,28 @@ class DeviceSessions(
             )
         }
 
-        states[peer.id] = state
+        states[peer.id] = CachedSession(rootDigest, state)
         return state
     }
 
-    private fun persist(deviceId: String, state: DoubleRatchet.State) {
-        val snapshot = RatchetSerializer.toSnapshot(state)
-        val bytes = json.encodeToString(RatchetSnapshot.serializer(), snapshot).encodeToByteArray()
-        db.waultDbQueries.upsertRatchetSession(
-            deviceId,
-            secretBox.seal(SecretBox.RATCHET_STATE, deviceId, bytes),
-            clock()
-        )
+    private fun persist(peer: PeerDevice, state: DoubleRatchet.State): Boolean {
+        val queries = db.waultDbQueries
+        return queries.transactionWithResult {
+            val current = devices.peer(peer.id) ?: return@transactionWithResult false
+            if (!crypto.constantTimeEquals(current.rootKey, peer.rootKey)) return@transactionWithResult false
+            val snapshot = RatchetSerializer.toSnapshot(state)
+            val bytes = json.encodeToString(RatchetSnapshot.serializer(), snapshot).encodeToByteArray()
+            try {
+                queries.upsertRatchetSession(
+                    peer.id,
+                    secretBox.seal(SecretBox.RATCHET_STATE, peer.id, bytes),
+                    clock()
+                )
+            } finally {
+                bytes.zero()
+            }
+            true
+        }
     }
 
     private fun associatedData(local: LocalDevice, peer: PeerDevice): ByteArray {

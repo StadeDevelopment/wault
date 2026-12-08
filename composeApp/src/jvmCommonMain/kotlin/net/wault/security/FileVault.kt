@@ -11,6 +11,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 private const val META_VERSION = 1
 private const val SALT_LEN = 16
@@ -76,6 +78,7 @@ class FileVault(
 ) : Vault {
 
     private val metaFile = File(rootDir, "wault.vault")
+    private val stagedPairing = File(rootDir, "wault.pairing.pending")
     private val dbFile = File(rootDir, "wault.db")
 
     private val json = Json { prettyPrint = false; ignoreUnknownKeys = true; encodeDefaults = true }
@@ -148,12 +151,93 @@ class FileVault(
     }
 
     override fun adoptDataKey(dataKey: ByteArray, masterPassword: String, generation: Int): Unit = synchronized(lock) {
-        require(dataKey.size == DEK_LEN) { "data key size" }
-        require(masterPassword.isNotEmpty()) { "master password" }
+        check(!stagedPairing.exists())
+        withAdoptedMetadata(dataKey, masterPassword, generation) { meta, derivedKek ->
+            writeMeta(meta)
+            installAdoptedMetadata(meta, dataKey, derivedKek)
+        }
+    }
+
+    override fun adoptPairedDataKey(
+        dataKey: ByteArray,
+        masterPassword: String,
+        generation: Int,
+        commit: (ByteArray) -> Unit
+    ): Unit = synchronized(lock) {
+        check(!stagedPairing.exists() && !isRotationPending())
+        require(dataKey.size == DEK_LEN && generation >= 0)
+        val meta = checkNotNull(readMeta())
+        check(isUnlocked() && meta.state.lockoutUntilMillis <= nowMillis())
+        val password = masterPassword.encodeToByteArray()
+        val derivedKek = try {
+            crypto.argon2id(password, meta.kdf.salt.hexToBytes(), meta.kdf.params(), KEK_LEN)
+        } finally {
+            password.zero()
+        }
+        try {
+            val verifier = checkNotNull(open(derivedKek, meta.verifier)) { "Vault authentication failed" }
+            try {
+                check(crypto.constantTimeEquals(verifier, VERIFIER_PLAINTEXT))
+            } finally {
+                verifier.zero()
+            }
+            val recovery = if (meta.recovery == null) null else checkNotNull(rewrapRecovery(meta, derivedKek, dataKey))
+            val updated = meta.copy(
+                wrappedDek = seal(derivedKek, dataKey),
+                generation = generation,
+                recovery = recovery,
+                state = LockState()
+            )
+            val encoded = json.encodeToString(VaultMeta.serializer(), updated).encodeToByteArray()
+            writeAtomic(stagedPairing, encoded)
+            lock()
+            commit(pairingDigest(encoded))
+            promotePairing()
+            installAdoptedMetadata(updated, dataKey, derivedKek)
+        } finally {
+            derivedKek.zero()
+        }
+    }
+
+    override fun recoverPairedDataKey(committed: ByteArray?): Unit = synchronized(lock) {
+        if (!stagedPairing.exists()) {
+            if (committed != null) check(pairingDigest(metaFile.readBytes()).contentEquals(committed))
+            return@synchronized
+        }
+        if (committed == null) {
+            Files.delete(stagedPairing.toPath())
+        } else {
+            check(pairingDigest(stagedPairing.readBytes()).contentEquals(committed))
+            promotePairing()
+        }
+        lock()
+        cached = null
+    }
+
+    private fun pairingDigest(bytes: ByteArray): ByteArray = crypto.hash(
+        "wault-pair-v2-local-commit".encodeToByteArray() + bytes
+    )
+
+    private fun promotePairing() {
+        Files.move(stagedPairing.toPath(), metaFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    private inline fun withAdoptedMetadata(
+        dataKey: ByteArray,
+        masterPassword: String,
+        generation: Int,
+        block: (VaultMeta, ByteArray) -> Unit
+    ) {
+        require(dataKey.size == DEK_LEN && masterPassword.isNotEmpty() && generation >= 0)
         val existing = readMeta()
         val vaultId = existing?.vaultId ?: crypto.randomBytes(16).toHex()
         val salt = crypto.randomBytes(SALT_LEN)
-        val derivedKek = crypto.argon2id(masterPassword.encodeToByteArray(), salt, kdfParams, KEK_LEN)
+        val password = masterPassword.encodeToByteArray()
+        val derivedKek = try {
+            crypto.argon2id(password, salt, kdfParams, KEK_LEN)
+        } finally {
+            password.zero()
+        }
         try {
             val meta = VaultMeta(
                 vaultId = vaultId,
@@ -165,22 +249,27 @@ class FileVault(
                 ),
                 verifier = seal(derivedKek, VERIFIER_PLAINTEXT),
                 wrappedDek = seal(derivedKek, dataKey),
-                generation = generation
+                generation = generation,
+                policy = existing?.policy ?: Policy()
             )
-            writeMeta(meta)
-            cached = meta
-            previousDek?.zero()
-            previousDek = null
-            dek?.zero()
-            dek = dataKey.copyOf()
-            kek?.zero()
-            kek = derivedKek.copyOf()
+            block(meta, derivedKek)
         } finally {
             derivedKek.zero()
         }
     }
 
+    private fun installAdoptedMetadata(meta: VaultMeta, dataKey: ByteArray, derivedKek: ByteArray) {
+        cached = meta
+        previousDek?.zero()
+        previousDek = null
+        dek?.zero()
+        dek = dataKey.copyOf()
+        kek?.zero()
+        kek = derivedKek.copyOf()
+    }
+
     override fun unlock(masterPassword: String): UnlockOutcome = synchronized(lock) {
+        if (stagedPairing.exists()) return UnlockOutcome.Error("Pairing recovery required")
         val meta = readMeta() ?: return UnlockOutcome.NotInitialized
         val now = nowMillis()
         if (meta.state.lockoutUntilMillis > now) return UnlockOutcome.LockedOut(meta.state.lockoutUntilMillis)
@@ -230,6 +319,7 @@ class FileVault(
     }
 
     override fun unlockWithRecoveryKey(recoveryKey: String): UnlockOutcome = synchronized(lock) {
+        if (stagedPairing.exists()) return UnlockOutcome.Error("Pairing recovery required")
         val meta = readMeta() ?: return UnlockOutcome.NotInitialized
         val blob = meta.recovery ?: return UnlockOutcome.Error("no recovery key on this vault")
         val saltHex = meta.recoverySalt ?: return UnlockOutcome.Error("no recovery key on this vault")
@@ -455,6 +545,7 @@ class FileVault(
         runCatching { File(rootDir, "wault.db-wal").takeIf { it.exists() }?.let { secureDelete(it) } }
         runCatching { File(rootDir, "wault.db-shm").takeIf { it.exists() }?.let { secureDelete(it) } }
         runCatching { if (metaFile.exists()) secureDelete(metaFile) }
+        runCatching { if (stagedPairing.exists()) secureDelete(stagedPairing) }
     }
 
     override fun autoLockSeconds(): Int = (cached ?: readMeta())?.policy?.autoLockSeconds ?: AutoLock.IMMEDIATE
@@ -511,17 +602,19 @@ class FileVault(
         }.getOrNull()
     }
 
-    private fun writeMeta(meta: VaultMeta) {
-        val encoded = json.encodeToString(VaultMeta.serializer(), meta)
-        val tmp = File(rootDir, metaFile.name + ".tmp")
-        RandomAccessFile(tmp, "rw").use { raf ->
-            raf.setLength(0)
-            raf.write(encoded.encodeToByteArray())
-            raf.fd.sync()
-        }
-        if (!tmp.renameTo(metaFile)) {
-            tmp.copyTo(metaFile, overwrite = true)
-            tmp.delete()
+    private fun writeMeta(meta: VaultMeta) =
+        writeAtomic(metaFile, json.encodeToString(VaultMeta.serializer(), meta).encodeToByteArray())
+
+    private fun writeAtomic(destination: File, bytes: ByteArray) {
+        val temp = Files.createTempFile(rootDir.toPath(), ".wault-meta-", ".tmp")
+        try {
+            RandomAccessFile(temp.toFile(), "rw").use { handle ->
+                handle.write(bytes)
+                handle.fd.sync()
+            }
+            Files.move(temp, destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temp)
         }
     }
 

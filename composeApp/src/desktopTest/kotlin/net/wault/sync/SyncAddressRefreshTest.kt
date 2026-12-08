@@ -12,6 +12,8 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -84,6 +86,68 @@ class SyncAddressRefreshTest {
             bob.devices.peer(alice.deviceId)?.lanAddress,
             "the responder must learn the initiator's address too"
         )
+    }
+
+    @Test
+    fun `claimed peer receives no addresses and cannot hold the legitimate exchange lock`() = runTest {
+        val alice = newNode("alice", this, "lan://192.0.2.10:7901")
+        val bob = newNode("bob", this, "lan://192.0.2.22:7901")
+        linkVaults(alice, bob)
+        pair(alice, bob)
+
+        val (responder, attacker) = connectedPipes()
+        val awaiting = async {
+            try {
+                bob.service.exchange(responder, alice.deviceId, initiator = false)
+            } finally {
+                responder.close()
+            }
+        }
+        val id = alice.deviceId.encodeToByteArray()
+        val key = alice.crypto.generateAgreementKeyPair()
+        val first = "WAULT-SYNC/2".encodeToByteArray() + byteArrayOf(id.size.toByte()) + id + key.publicKey
+        attacker.send(first)
+        val challenge = assertNotNull(attacker.receive())
+        assertEquals(64, challenge.size)
+        assertTrue(runExchange(alice, bob, this))
+        attacker.send(ByteArray(64))
+        assertFalse(awaiting.await())
+        assertNull(attacker.receive())
+    }
+
+    @Test
+    fun `captured peer proof fails on a fresh responder challenge`() = runTest {
+        val alice = newNode("alice", this, null)
+        val bob = newNode("bob", this, "lan://192.0.2.22:7901")
+        linkVaults(alice, bob)
+        pair(alice, bob)
+
+        val (sender, receiver) = connectedPipes()
+        val captured = mutableListOf<ByteArray>()
+        val recording = object : Connection by sender {
+            override suspend fun send(frame: ByteArray) {
+                captured.add(frame.copyOf())
+                sender.send(frame)
+            }
+        }
+        assertTrue(listOf(
+            async { alice.service.exchange(recording, bob.deviceId, initiator = true) },
+            async { bob.service.exchange(receiver, alice.deviceId, initiator = false) }
+        ).awaitAll().all { it })
+
+        val (responder, replay) = connectedPipes()
+        val awaiting = async {
+            try {
+                bob.service.exchange(responder, alice.deviceId, initiator = false)
+            } finally {
+                responder.close()
+            }
+        }
+        replay.send(captured[0])
+        assertEquals(64, assertNotNull(replay.receive()).size)
+        replay.send(captured[1])
+        assertFalse(awaiting.await())
+        assertNull(replay.receive())
     }
 
     @Test

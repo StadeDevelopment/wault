@@ -67,7 +67,6 @@ internal class SyncNode(
             vault = vault,
             rotation = rotation,
             scope = scope,
-            localDeviceId = { devices.localDevice().id },
             isEnabled = { true },
             clock = clock
         )

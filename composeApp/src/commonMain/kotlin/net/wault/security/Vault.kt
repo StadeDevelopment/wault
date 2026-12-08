@@ -11,6 +11,8 @@ interface Vault {
     fun <T> withDataKey(block: (ByteArray) -> T): T
     fun <T> withDataKeyFor(generation: Int, block: (ByteArray) -> T): T?
     fun adoptDataKey(dataKey: ByteArray, masterPassword: String, generation: Int = 0)
+    fun adoptPairedDataKey(dataKey: ByteArray, masterPassword: String, generation: Int, commit: (ByteArray) -> Unit)
+    fun recoverPairedDataKey(committed: ByteArray?)
     fun keyGeneration(): Int
     fun beginRotation(): RotationHandle?
     fun adoptRotatedKey(newDataKey: ByteArray, generation: Int): RotationHandle?

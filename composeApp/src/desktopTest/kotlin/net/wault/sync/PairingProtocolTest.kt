@@ -11,6 +11,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -283,6 +284,74 @@ class PairingProtocolTest {
         assertContentEquals(before, joiner.vault.withDataKey { it.copyOf() })
         hostPipe.close()
         assertNull(hostPipe.receive())
+    }
+
+    @Test
+    fun `known legacy peers re-pair to PQ without replacing either vault`() = runTest {
+        val host = newNode("host", this)
+        val joiner = newNode("joiner", this)
+        val before = host.vault.withDataKey { it.copyOf() }
+        joiner.vault.adoptDataKey(before, "master password for joiner")
+        pair(host, joiner)
+        val hostId = host.deviceId
+        val joinerId = joiner.deviceId
+        host.items.load()
+        joiner.items.load()
+        host.items.create(ItemContent.Note(title = "host synthetic", body = "test"))
+        joiner.items.create(ItemContent.Note(title = "joiner synthetic", body = "test"))
+        assertNotNull(host.sessions.seal(joinerId, byteArrayOf(1)))
+        val vaultId = host.vault.vaultId()!!
+        val hostOffer = offerFor(host, vaultId)
+        val joinerOffer = offerFor(joiner, vaultId)
+        val (a, b) = connectedPipes()
+        val outcomes = listOf(
+            async { protocolFor(host).host(a, hostOffer) { true } },
+            async { protocolFor(joiner).join(b, hostOffer, joinerOffer, null) { true } }
+        ).awaitAll()
+        assertTrue(outcomes.all { it is PairingOutcome.Paired })
+        assertTrue(host.devices.peer(joinerId)?.pqRequired == true)
+        assertTrue(joiner.devices.peer(hostId)?.pqRequired == true)
+        assertEquals(hostId, host.deviceId)
+        assertEquals(joinerId, joiner.deviceId)
+        assertContentEquals(before, joiner.vault.withDataKey { it.copyOf() })
+        val message = byteArrayOf(7, 9)
+        val frame = assertNotNull(host.sessions.seal(joinerId, message))
+        assertContentEquals(message, joiner.sessions.open(hostId, frame))
+        assertEquals("joiner synthetic", joiner.items.items.value.single().title)
+    }
+
+    @Test
+    fun `staged vault recovery follows the durable database marker`() = runTest {
+        val node = newNode("recovery", this)
+        val password = "master password for recovery"
+        val before = node.vault.withDataKey { it.copyOf() }
+        val replacement = ByteArray(32) { 7 }
+
+        assertFailsWith<IllegalStateException> {
+            node.vault.adoptPairedDataKey(replacement, password, 1) { error("pre-commit interruption") }
+        }
+        assertIs<net.wault.security.UnlockOutcome.Error>(node.vault.unlock(password))
+        node.vault.recoverPairedDataKey(null)
+        assertIs<net.wault.security.UnlockOutcome.Success>(node.vault.unlock(password))
+        assertContentEquals(before, node.vault.withDataKey { it.copyOf() })
+
+        assertFailsWith<IllegalStateException> {
+            node.vault.adoptPairedDataKey(replacement, password, 1) { marker ->
+                node.db.waultDbQueries.transaction {
+                    node.db.waultDbQueries.putKv(net.wault.device.PAIRING_COMMIT, marker)
+                }
+                error("post-commit interruption")
+            }
+        }
+        val marker = assertNotNull(
+            node.db.waultDbQueries.getKv(net.wault.device.PAIRING_COMMIT).executeAsOneOrNull()
+        )
+        assertFailsWith<IllegalStateException> { node.vault.recoverPairedDataKey(ByteArray(32)) }
+        node.vault.recoverPairedDataKey(marker)
+        node.vault.recoverPairedDataKey(marker)
+        assertIs<net.wault.security.UnlockOutcome.Success>(node.vault.unlock(password))
+        assertContentEquals(replacement, node.vault.withDataKey { it.copyOf() })
+        assertEquals(1, node.vault.keyGeneration())
     }
 
     @Test

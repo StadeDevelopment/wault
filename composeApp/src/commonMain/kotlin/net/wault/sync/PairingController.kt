@@ -80,7 +80,7 @@ class PairingController(
         }
     }
 
-    suspend fun join(scanned: String, masterPassword: String) {
+    suspend fun join(scanned: String, masterPassword: String?) {
         val peerOffer = pairing.decodeOffer(scanned)
         if (peerOffer == null) {
             _state.value = PairingState.Error(

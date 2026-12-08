@@ -10,6 +10,7 @@ import net.wault.db.DatabaseSchemaException
 import net.wault.db.DriverFactory
 import net.wault.db.WaultDb
 import net.wault.device.DeviceManager
+import net.wault.device.PAIRING_COMMIT
 import net.wault.folder.FolderManager
 import net.wault.generator.PasswordGenerator
 import net.wault.health.HealthReport
@@ -68,6 +69,14 @@ class AppContainer(
         }
         driver = createdDriver
         db = WaultDb(createdDriver)
+        try {
+            val marker = db.waultDbQueries.getKv(PAIRING_COMMIT).executeAsOneOrNull()
+            vault.recoverPairedDataKey(marker)
+            if (marker != null) db.waultDbQueries.deleteKv(PAIRING_COMMIT)
+        } catch (failure: Exception) {
+            runCatching { createdDriver.close() }
+            throw failure
+        }
     }
 
     val codec = ItemCodec(crypto)
@@ -101,7 +110,6 @@ class AppContainer(
         vault = vault,
         rotation = rotation,
         scope = appScope,
-        localDeviceId = deviceId,
         isEnabled = { secrets.isSyncEnabled() && vault.isUnlocked() },
         clock = clock
     )

@@ -69,6 +69,7 @@ fun PairDeviceScreen(
 
     var scanning by remember { mutableStateOf(masterPassword != null && isCameraScanSupported) }
     var pasted by remember { mutableStateOf("") }
+    var joining by remember { mutableStateOf(masterPassword != null) }
 
     LaunchedEffect(Unit) {
         if (masterPassword == null) controller.startHosting()
@@ -83,8 +84,7 @@ fun PairDeviceScreen(
     }
 
     fun submit(code: String) {
-        val password = masterPassword ?: return
-        scope.launch { controller.join(code.trim(), password) }
+        scope.launch { controller.join(code.trim(), masterPassword) }
     }
 
     Scaffold(
@@ -167,7 +167,7 @@ fun PairDeviceScreen(
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = {
                         controller.cancel()
-                        scope.launch { if (masterPassword == null) controller.startHosting() }
+                        scope.launch { if (!joining) controller.startHosting() }
                     }) {
                         Text(strings.pairRetry)
                     }
@@ -188,15 +188,26 @@ fun PairDeviceScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    OutlinedButton(onClick = {
+                        joining = true
+                        scanning = isCameraScanSupported
+                        controller.cancel()
+                    }) { Text(strings.pairScanQr) }
                 }
 
                 PairingState.Idle -> {
-                    if (masterPassword == null) {
+                    if (!joining) {
                         Spacer(Modifier.height(48.dp))
                         CircularProgressIndicator()
                         return@Column
                     }
 
+                    if (masterPassword == null) {
+                        OutlinedButton(onClick = {
+                            joining = false
+                            scope.launch { controller.startHosting() }
+                        }) { Text(strings.pairShowQr) }
+                    }
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SegmentedButton(
                             selected = scanning,
