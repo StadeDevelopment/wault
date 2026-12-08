@@ -24,6 +24,17 @@ interface Connection {
     suspend fun close()
 }
 
+internal interface LinkBoundConnection : Connection {
+    suspend fun authenticatedLinkBinding(): ByteArray
+}
+
+internal suspend fun Connection.handshakeLinkBinding(): ByteArray? =
+    when {
+        this is LinkBoundConnection -> authenticatedLinkBinding()
+        remoteAddress.startsWith("lan://") -> throw LinkNegotiationFailed()
+        else -> null
+    }
+
 interface IncomingConnections {
     suspend fun accept(): Connection?
 }

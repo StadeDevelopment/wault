@@ -69,13 +69,15 @@ class PairingService(private val crypto: CryptoApi, private val pq: PqCrypto = p
         }
     }
 
-    internal fun hybrid(local: LocalDevice, host: PairingOffer, joiner: PairingOffer, role: HybridRole): HybridPairingV2 {
+    internal fun hybrid(local: LocalDevice, host: PairingOffer, joiner: PairingOffer, role: HybridRole, linkBinding: ByteArray?): HybridPairingV2 {
         val peer = if (role == HybridRole.Host) joiner else host
         val hostBytes = encodeMetadata(host)
         val joinerBytes = encodeMetadata(joiner)
         val length = byteArrayOf((hostBytes.size ushr 8).toByte(), hostBytes.size.toByte())
         require(hostBytes.size <= 4096 && joinerBytes.size <= 4096)
-        return HybridPairingV2(crypto, pq, local, peer.signingKey, peer.agreementKey, role, length + hostBytes + joinerBytes)
+        require(linkBinding == null || linkBinding.size == 32)
+        val context = (linkBinding?.let { "wault-lan-pair-v2".encodeToByteArray() + it } ?: byteArrayOf()) + length + hostBytes + joinerBytes
+        return HybridPairingV2(crypto, pq, local, peer.signingKey, peer.agreementKey, role, context)
     }
 
     internal fun ratchet() = net.wault.crypto.DoubleRatchet(crypto, pq)

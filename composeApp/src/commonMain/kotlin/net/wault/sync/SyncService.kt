@@ -7,6 +7,7 @@ import net.wault.device.DeviceManager
 import net.wault.security.Vault
 import net.wault.security.VaultRotation
 import net.wault.transport.Connection
+import net.wault.transport.handshakeLinkBinding
 import net.wault.transport.ConnectionRegistry
 import net.wault.transport.DiscoverableTransport
 import net.wault.transport.TransportSettings
@@ -181,7 +182,10 @@ class SyncService(
         val plugin = transports.all().firstOrNull { address.startsWith(it.type.scheme()) } ?: return null
         if (!settings.get(plugin.type).enabled) return null
         val connection = runCatching { plugin.connect(address) }.getOrNull() ?: return null
-        val sent = runCatching { connection.send(PAIRING_HELLO.encodeToByteArray()) }.isSuccess
+        val sent = runCatching {
+            connection.handshakeLinkBinding()
+            connection.send(PAIRING_HELLO.encodeToByteArray())
+        }.isSuccess
         if (!sent) {
             runCatching { connection.close() }
             return null

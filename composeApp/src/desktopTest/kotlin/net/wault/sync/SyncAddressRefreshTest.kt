@@ -2,6 +2,7 @@ package net.wault.sync
 
 import net.wault.transport.BaseTransport
 import net.wault.transport.Connection
+import net.wault.transport.LinkBoundConnection
 import net.wault.transport.TransportType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -60,6 +61,45 @@ class SyncAddressRefreshTest {
             scope.async { initiator.service.exchange(initiatorPipe, responder.deviceId, initiator = true) },
             scope.async { responder.service.exchange(responderPipe, initiator.deviceId, initiator = false) }
         ).awaitAll().all { it }
+    }
+
+    @Test
+    fun `product sync requires the same LAN binding on both endpoints`() = runTest {
+        val alice = newNode("alice", this, "lan://192.0.2.10:7901")
+        val bob = newNode("bob", this, "lan://192.0.2.22:7901")
+        linkVaults(alice, bob)
+        pair(alice, bob)
+
+        fun bound(pipe: Connection, value: Byte): Connection = object : LinkBoundConnection, Connection by pipe {
+            override val remoteAddress = "lan://192.0.2.1:7901"
+            override suspend fun authenticatedLinkBinding() = ByteArray(32) { value }
+        }
+
+        suspend fun exchange(left: Byte, right: Byte): List<Boolean> {
+            val (a, b) = connectedPipes()
+            return listOf(
+                async {
+                    try {
+                        alice.service.exchange(bound(a, left), bob.deviceId, initiator = true)
+                    } finally {
+                        a.close()
+                    }
+                },
+                async {
+                    try {
+                        bob.service.exchange(bound(b, right), alice.deviceId, initiator = false)
+                    } finally {
+                        b.close()
+                    }
+                }
+            ).awaitAll()
+        }
+
+        assertEquals(listOf(false, false), exchange(1, 2))
+        assertNull(alice.devices.peer(bob.deviceId)?.lanAddress)
+        assertNull(bob.devices.peer(alice.deviceId)?.lanAddress)
+        assertEquals(listOf(true, true), exchange(3, 3))
+        assertEquals("lan://192.0.2.22:7901", alice.devices.peer(bob.deviceId)?.lanAddress)
     }
 
     @Test

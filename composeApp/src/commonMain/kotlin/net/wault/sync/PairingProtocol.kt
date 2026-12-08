@@ -6,6 +6,7 @@ import net.wault.crypto.RatchetSnapshot
 import net.wault.device.DeviceManager
 import net.wault.security.Vault
 import net.wault.transport.Connection
+import net.wault.transport.handshakeLinkBinding
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -74,7 +75,7 @@ class PairingProtocol(
         val peer = pairing.decodeMetadata(metadata)
             ?: return PairingOutcome.Failed("Update both devices to Wault pairing v2")
         if (!eligible(myOffer, peer)) return PairingOutcome.Failed("This device cannot be paired")
-        val exchange = pairing.hybrid(devices.localDevice(), myOffer, peer, HybridRole.Host)
+        val exchange = pairing.hybrid(devices.localDevice(), myOffer, peer, HybridRole.Host, connection.handshakeLinkBinding())
         try {
             val remote = HybridPairingWire.decodeOffer(receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut)
                 ?: return PairingOutcome.Failed("Invalid Wault v2 offer")
@@ -137,9 +138,10 @@ class PairingProtocol(
             return PairingOutcome.Failed("This device cannot adopt a different vault")
         }
 
-        val exchange = pairing.hybrid(devices.localDevice(), peerOffer, myOffer, HybridRole.Joiner)
+        val binding = connection.handshakeLinkBinding()
+        connection.send(pairing.encodeMetadata(myOffer))
+        val exchange = pairing.hybrid(devices.localDevice(), peerOffer, myOffer, HybridRole.Joiner, binding)
         try {
-            connection.send(pairing.encodeMetadata(myOffer))
             connection.send(HybridPairingWire.encodeOffer(exchange.offer()))
             val frame = receive(connection, STEP_TIMEOUT_MS)
                 ?: return PairingOutcome.Failed("No Wault v2 response. Check the connection and update both devices")

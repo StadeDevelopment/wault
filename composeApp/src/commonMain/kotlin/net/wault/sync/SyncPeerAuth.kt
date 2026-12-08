@@ -5,15 +5,17 @@ import net.wault.crypto.zero
 import net.wault.device.LocalDevice
 import net.wault.device.PeerDevice
 import net.wault.transport.Connection
+import net.wault.transport.handshakeLinkBinding
 
 internal class SyncPeerAuth(private val crypto: CryptoApi) {
     suspend fun initiate(connection: Connection, local: LocalDevice, peer: PeerDevice): Channel? {
+        val context = linkContext(connection)
         val key = crypto.generateAgreementKeyPair()
         try {
             val first = PREFIX + identity(local.id) + key.publicKey
             connection.send(first)
             val challenge = connection.receive()?.takeIf { it.size == CHALLENGE_SIZE } ?: return null
-            val transcript = first + identity(peer.id) + challenge
+            val transcript = first + identity(peer.id) + challenge + context
             connection.send(crypto.sign(local.signing.privateKey, proof(transcript, true)))
             val signature = connection.receive()?.takeIf { it.size == SIGNATURE_SIZE } ?: return null
             if (!crypto.verify(peer.signingKey, proof(transcript, false), signature)) return null
@@ -28,7 +30,7 @@ internal class SyncPeerAuth(private val crypto: CryptoApi) {
         val key = crypto.generateAgreementKeyPair()
         try {
             val challenge = key.publicKey + crypto.randomBytes(KEY_SIZE)
-            val transcript = first + identity(local.id) + challenge
+            val transcript = first + identity(local.id) + challenge + linkContext(connection)
             connection.send(challenge)
             val signature = connection.receive()?.takeIf { it.size == SIGNATURE_SIZE } ?: return null
             if (!crypto.verify(peer.signingKey, proof(transcript, true), signature)) return null
@@ -56,6 +58,12 @@ internal class SyncPeerAuth(private val crypto: CryptoApi) {
         } finally {
             shared.zero()
         }
+    }
+
+    private suspend fun linkContext(connection: Connection): ByteArray {
+        val binding = connection.handshakeLinkBinding() ?: return byteArrayOf()
+        require(binding.size == 32)
+        return "wault-lan-auth-v1".encodeToByteArray() + binding
     }
 
     private fun proof(transcript: ByteArray, initiator: Boolean): ByteArray =
