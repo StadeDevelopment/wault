@@ -42,7 +42,7 @@ class EmbeddedTorManager(
             if (localPort <= 0 || current.onionLocalPort == localPort) return@withLock current
             val remapped = runCatching {
                 withContext(Dispatchers.IO) { remapOnion(current, localPort) }
-            }.getOrNull()
+            }.onFailure { if (it is MissingOnionKey) throw it }.getOrNull()
             if (remapped != null) return@withLock remapped
             invalidate()
         }
@@ -138,17 +138,10 @@ class EmbeddedTorManager(
             }, timeoutMillis = 180_000)
             if (!bootstrapped) error("Tor bootstrap timed out")
             client.subscribeHsDescEvents()
-            val keyStore = File(appRoot, "tor/onion.key")
-            val existingKey = keyStore.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath())
+            val existingKey = keyStore.read()
             val onion = client.addOnion(existingKey, virtualPort, localTarget)
-            if (existingKey == null && onion.privateKey != null) {
-                keyStore.parentFile?.mkdirs()
-                keyStore.writeText(onion.privateKey)
-                runCatching {
-                    val perms = java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")
-                    java.nio.file.Files.setPosixFilePermissions(keyStore.toPath(), perms)
-                }
-            }
+            if (existingKey == null) keyStore.create(checkNotNull(onion.privateKey))
             status.value = TorStatus.Bootstrapping(100, "publishing onion descriptor")
             val published = runCatching {
                 client.waitForOnionPublished(onion.serviceId, timeoutMillis = 60_000)
@@ -194,6 +187,8 @@ class EmbeddedTorManager(
         result != null && result.onionPublished
     }
 
+    private class MissingOnionKey : IllegalStateException("Tor onion key missing during remap")
+
     private fun remapOnion(current: TorReady, newLocalPort: Int): TorReady? {
         val proc = process ?: return null
         if (!proc.isAlive) return null
@@ -204,14 +199,11 @@ class EmbeddedTorManager(
         TorControlClient("127.0.0.1", ctrl, connectTimeoutMillis = 2_000).use { client ->
             client.authenticate(cookie)
             client.subscribeHsDescEvents()
+            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath())
+            val existingKey = keyStore.read() ?: throw MissingOnionKey()
             runCatching { client.delOnion(hostname.removeSuffix(".onion")) }
-            val keyStore = File(appRoot, "tor/onion.key")
-            val existingKey = keyStore.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
             val onion = client.addOnion(existingKey, virtualPort, newLocalPort)
-            if (existingKey == null && onion.privateKey != null) {
-                keyStore.parentFile?.mkdirs()
-                keyStore.writeText(onion.privateKey)
-            }
+            check(onion.serviceId == hostname.removeSuffix(".onion")) { "Tor onion identity mismatch" }
             val published = runCatching {
                 client.waitForOnionPublished(onion.serviceId, timeoutMillis = 45_000)
             }.getOrDefault(false)
