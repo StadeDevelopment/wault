@@ -39,6 +39,21 @@ class RekeySyncTest {
         target.vault.adoptDataKey(dataKey, "master password for ${target.label}")
     }
 
+    private suspend fun pairV2(host: SyncNode, joiner: SyncNode, scope: CoroutineScope) {
+        val vaultId = checkNotNull(host.vault.vaultId())
+        val hostOffer = host.pairing.createOffer(vaultId, host.devices.localDevice(), null, null)
+        val joinerOffer = joiner.pairing.createOffer(vaultId, joiner.devices.localDevice(), null, null)
+        val (a, b) = connectedPipes()
+        val outcomes = listOf(
+            scope.async { PairingProtocol(host.pairing, host.devices, host.vault).host(a, hostOffer) { true } },
+            scope.async {
+                PairingProtocol(joiner.pairing, joiner.devices, joiner.vault)
+                    .join(b, hostOffer, joinerOffer, "master password for ${joiner.label}") { true }
+            }
+        ).awaitAll()
+        assertTrue(outcomes.all { it is PairingOutcome.Paired })
+    }
+
     private suspend fun runExchange(
         initiator: SyncNode,
         responder: SyncNode,
@@ -51,14 +66,24 @@ class RekeySyncTest {
         ).awaitAll().all { it }
     }
 
-    private fun setupPair(scope: CoroutineScope): Pair<SyncNode, SyncNode> {
+    private suspend fun setupPair(scope: CoroutineScope): Pair<SyncNode, SyncNode> {
         val alice = newNode("alice", scope)
         val bob = newNode("bob", scope)
-        linkVaults(alice, bob)
-        pair(alice, bob)
+        pairV2(alice, bob, scope)
         alice.items.load()
         bob.items.load()
         return alice to bob
+    }
+
+    @Test
+    fun `legacy sessions cannot transfer a rotated data key`() = runTest {
+        val alice = newNode("alice", this)
+        val bob = newNode("bob", this)
+        linkVaults(alice, bob)
+        pair(alice, bob)
+        assertTrue(alice.rotation.rotate()!!.succeeded)
+        assertFalse(runExchange(alice, bob, this))
+        assertEquals(0, bob.vault.keyGeneration())
     }
 
     @Test
@@ -144,10 +169,8 @@ class RekeySyncTest {
         val alice = newNode("alice", this)
         val bob = newNode("bob", this)
         val laptop = newNode("laptop", this)
-        linkVaults(alice, bob)
-        linkVaults(alice, laptop)
-        pair(alice, bob)
-        pair(alice, laptop)
+        pairV2(alice, bob, this)
+        pairV2(alice, laptop, this)
         alice.items.load()
         bob.items.load()
         laptop.items.load()

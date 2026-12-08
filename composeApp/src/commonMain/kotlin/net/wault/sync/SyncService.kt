@@ -326,9 +326,12 @@ class SyncService(
         var incoming = receiveSealed(connection, peerId) ?: return false
 
         if (incoming is SyncMessage.Rekey) {
-            if (incoming.generation <= myGeneration) return false
-            val adopted = rotation.adopt(incoming.dataKey.copyOf(), incoming.generation)
-            incoming.dataKey.zero()
+            val adopted = try {
+                if (devices.peer(peerId)?.pqRequired != true || incoming.generation <= myGeneration) return false
+                rotation.adopt(incoming.dataKey.copyOf(), incoming.generation)
+            } finally {
+                incoming.dataKey.zero()
+            }
             if (adopted == null || !adopted.succeeded) return false
             myGeneration = vault.keyGeneration()
             if (!sendSealed(connection, peerId, SyncMessage.RekeyAck(myGeneration))) return false
@@ -360,6 +363,7 @@ class SyncService(
     }
 
     private suspend fun sendRekey(connection: Connection, peerId: String, generation: Int): Boolean {
+        if (devices.peer(peerId)?.pqRequired != true) return false
         val message = vault.withDataKey { dataKey ->
             SyncMessage.Rekey(
                 envelopeId = engine.newEnvelopeId(),
@@ -367,9 +371,11 @@ class SyncService(
                 dataKey = dataKey.copyOf()
             )
         }
-        val sent = sendSealed(connection, peerId, message)
-        message.dataKey.zero()
-        return sent
+        return try {
+            sendSealed(connection, peerId, message)
+        } finally {
+            message.dataKey.zero()
+        }
     }
 
     private suspend fun sendSealed(connection: Connection, peerId: String, message: SyncMessage): Boolean {
