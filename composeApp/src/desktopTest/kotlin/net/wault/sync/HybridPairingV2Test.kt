@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class HybridPairingV2Test {
     private val crypto = platformCrypto()
@@ -40,6 +41,29 @@ class HybridPairingV2Test {
                 receiving, ratchet.encrypt(sending, "synthetic".encodeToByteArray())
             ))
             assertFailsWith<IllegalStateException> { a.initializeRatchet(ratchet, b.confirmation()) }
+        } finally {
+            a.destroy()
+            b.destroy()
+        }
+    }
+
+    @Test
+    fun vaultTransferRequiresPeerConfirmationAndBindsGeneration() {
+        val host = device("host")
+        val joiner = device("joiner")
+        val left = pairing(host, joiner, HybridRole.Host)
+        val right = pairing(joiner, host, HybridRole.Joiner)
+        val leftContribution = left.contribute(right.offer())
+        val rightContribution = right.contribute(left.offer())
+        val a = left.finish(rightContribution)
+        val b = right.finish(leftContribution)
+        try {
+            val syntheticKey = ByteArray(32) { 9 }
+            assertFailsWith<IllegalArgumentException> { a.sealVaultKey(syntheticKey, 2, a.confirmation()) }
+            val payload = a.sealVaultKey(syntheticKey, 2, b.confirmation())
+            assertNull(b.openVaultKey(payload, 3, a.confirmation()))
+            assertNull(b.openVaultKey(payload, 2, b.confirmation()))
+            assertContentEquals(syntheticKey, b.openVaultKey(payload, 2, a.confirmation()))
         } finally {
             a.destroy()
             b.destroy()

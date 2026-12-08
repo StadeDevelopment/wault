@@ -202,6 +202,33 @@ internal class HybridPairingResult(
         }
     }
 
+    fun sealVaultKey(dataKey: ByteArray, generation: Int, proof: ByteArray): ByteArray {
+        require(host && generation > 0 && dataKey.size == 32 && confirmPeer(proof))
+        val key = derive("vault-transfer")
+        try {
+            val nonce = crypto.randomBytes(12)
+            return nonce + crypto.aeadSeal(key, nonce, dataKey, vaultTransferContext(generation))
+        } finally {
+            key.zero()
+        }
+    }
+
+    fun openVaultKey(payload: ByteArray, generation: Int, proof: ByteArray): ByteArray? {
+        if (host || generation <= 0 || payload.size != 60 || !confirmPeer(proof)) return null
+        val key = derive("vault-transfer")
+        try {
+            val nonce = payload.copyOfRange(0, 12)
+            return crypto.aeadOpen(key, nonce, payload.copyOfRange(12, payload.size), vaultTransferContext(generation))
+        } finally {
+            key.zero()
+        }
+    }
+
+    private fun vaultTransferContext(generation: Int): ByteArray =
+        frame("wault-pair-v2-vault-transfer", transcript, ByteArray(4) { index ->
+            (generation ushr (24 - index * 8)).toByte()
+        })
+
     fun destroy() {
         destroyed = true
         sessionKey.zero()
