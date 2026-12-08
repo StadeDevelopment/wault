@@ -3,6 +3,7 @@ package net.wault.transport
 import net.wault.security.vaultDirectory
 import net.wault.transport.tor.EmbeddedTorManager
 import net.wault.transport.tor.TorBinaryLoader
+import net.wault.transport.tor.desktopOnionKeyProtection
 
 actual fun platformTransports(
     nodeId: String,
@@ -12,7 +13,8 @@ actual fun platformTransports(
     val embedded = EmbeddedTorManager(
         appRoot = appRoot,
         virtualPort = LAN_DEFAULT_PORT,
-        layoutProvider = { TorBinaryLoader.prepare(appRoot) }
+        layoutProvider = { TorBinaryLoader.prepare(appRoot) },
+        onionKeyProtection = desktopOnionKeyProtection()
     )
     return listOf(
         LanTransport(nodeId = nodeId),
