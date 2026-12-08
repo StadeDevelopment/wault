@@ -113,6 +113,25 @@ class HybridPairingV2Test {
     }
 
     @Test
+    fun abortAfterContributionPreventsCompletionAndReplay() {
+        val host = device("host")
+        val joiner = device("joiner")
+        val left = pairing(host, joiner, HybridRole.Host)
+        val right = pairing(joiner, host, HybridRole.Joiner)
+        left.contribute(right.offer())
+        val peer = right.contribute(left.offer())
+        try {
+            left.abort()
+            left.abort()
+            assertFailsWith<IllegalStateException> { left.finish(peer) }
+            assertFailsWith<IllegalStateException> { left.contribute(right.offer()) }
+            assertFailsWith<IllegalStateException> { left.offer() }
+        } finally {
+            right.abort()
+        }
+    }
+
+    @Test
     fun invalidPeerProofPermanentlyClosesApprovedSession() {
         val host = device("host")
         val joiner = device("joiner")

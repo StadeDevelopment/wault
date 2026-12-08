@@ -59,18 +59,22 @@ internal class HybridPairingV2(
     private val ratchetKem = pq.generateMlKemKeyPair()
     private var pending: Pending? = null
     private var started = false
+    private var closed = false
 
     private val own = HybridOffer(
         HYBRID_PAIRING_VERSION, role, crypto.randomBytes(32),
         ephemeralDh.publicKey, ephemeralKem.publicKey, ratchetKem.publicKey
     )
 
-    fun offer() = own.copy(
-        nonce = own.nonce.copyOf(),
-        ephemeralDh = own.ephemeralDh.copyOf(),
-        ephemeralKem = own.ephemeralKem.copyOf(),
-        ratchetKem = own.ratchetKem.copyOf()
-    )
+    fun offer(): HybridOffer {
+        check(!closed)
+        return own.copy(
+            nonce = own.nonce.copyOf(),
+            ephemeralDh = own.ephemeralDh.copyOf(),
+            ephemeralKem = own.ephemeralKem.copyOf(),
+            ratchetKem = own.ratchetKem.copyOf()
+        )
+    }
 
     private data class Pending(
         val transcript: ByteArray,
@@ -81,8 +85,17 @@ internal class HybridPairingV2(
     )
 
     fun contribute(peer: HybridOffer): HybridContribution {
-        check(!started)
+        check(!started && !closed)
         started = true
+        return try {
+            makeContribution(peer)
+        } catch (failure: Throwable) {
+            abort()
+            throw failure
+        }
+    }
+
+    private fun makeContribution(peer: HybridOffer): HybridContribution {
         require(peer.version == HYBRID_PAIRING_VERSION && peer.role != own.role)
         require(peer.nonce.size == 32 && peer.ephemeralDh.size == 32)
         require(peer.ephemeralKem.size == 1184 && peer.ratchetKem.size == 1184)
@@ -116,9 +129,24 @@ internal class HybridPairingV2(
         }
     }
 
+    fun abort() {
+        if (closed) return
+        closed = true
+        pending?.let {
+            it.dh.zero()
+            it.outboundSharedSecret.zero()
+        }
+        pending = null
+        ephemeralDh.privateKey.zero()
+        ephemeralKem.privateKey.zero()
+        ratchetKem.privateKey.zero()
+    }
+
     fun finish(peer: HybridContribution): HybridPairingResult {
+        check(!closed)
         val state = checkNotNull(pending)
         pending = null
+        closed = true
         try {
             val peerRole = if (own.role == HybridRole.Host) HybridRole.Joiner else HybridRole.Host
             require(peer.ciphertext.size == 1088 && peer.signature.size == 64)
