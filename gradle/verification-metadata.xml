@@ -4310,5 +4310,102 @@
         <sha256 value="7e085634f503d42a4f3ea14488c25d4a573914db23c64a5a05a0c5c186c93112" origin="VERIFIED" />
       </artifact>
     </component>
+    <component group="androidx.autofill" name="autofill" version="1.3.0">
+      <artifact name="autofill-1.3.0.aar">
+        <sha256 value="b5a217cee7724ea42a382965a9b22a330b988d62cb97abe1b1af50e54370c322" origin="VERIFIED" />
+      </artifact>
+      <artifact name="autofill-1.3.0.pom">
+        <sha256 value="6292a3975ee2bbe04b958197acee6a1da0ff6d0cddbad6abbf9f4adbafb8eac9" origin="VERIFIED" />
+      </artifact>
+      <artifact name="autofill-1.3.0.module">
+        <sha256 value="0bae265cafe02e953f13e873a343911d2263200ca89639120dfdd756286060f9" origin="VERIFIED" />
+      </artifact>
+    </component>
+    <component group="androidx.customview" name="customview" version="1.2.0">
+      <artifact name="customview-1.2.0.aar">
+        <sha256 value="40e98bb388cdf5c53a52699b1f78a5abdcf22de1e7c1be43b2c12fd6eadc6f9d" origin="VERIFIED" />
+      </artifact>
+      <artifact name="customview-1.2.0.pom">
+        <sha256 value="b12f9f315bfe9d9741eef558ec38efc472d8d88469d09897a02c6beb100c51f2" origin="VERIFIED" />
+      </artifact>
+      <artifact name="customview-1.2.0.module">
+        <sha256 value="d875df87ca000e6fa43a5138899ccf7efeeffb4a71d8ec62849f4049d0db34d3" origin="VERIFIED" />
+      </artifact>
+    </component>
+    <component group="org.jspecify" name="jspecify" version="1.0.0">
+      <artifact name="jspecify-1.0.0.jar">
+        <sha256 value="1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab" origin="SIGNATURE_VALID_UNBOUND_PUBLISHER" />
+      </artifact>
+      <artifact name="jspecify-1.0.0.pom">
+        <sha256 value="cdab929a3b95211f43d2090c5e2d0dfe8465960e378bc32b35841dab324433a6" origin="SIGNATURE_VALID_UNBOUND_PUBLISHER" />
+      </artifact>
+      <artifact name="jspecify-1.0.0.module">
+        <sha256 value="d307ca77a54e18ac1ef1aaed4e5bbe014bd2f49f29e1d2f813e47c278283195b" origin="SIGNATURE_VALID_UNBOUND_PUBLISHER" />
+      </artifact>
+    </component>
+    <component group="androidx.cursoradapter" name="cursoradapter" version="1.0.0">
+      <artifact name="cursoradapter-1.0.0.aar">
+        <sha256 value="a81c8fe78815fa47df5b749deb52727ad11f9397da58b16017f4eb2c11e28564" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+      <artifact name="cursoradapter-1.0.0.pom">
+        <sha256 value="62d95c89850af21030b19f14d5f7ecd6d8bcc9a3014c59002ec99624caac8100" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+    </component>
+    <component group="androidx.drawerlayout" name="drawerlayout" version="1.0.0">
+      <artifact name="drawerlayout-1.0.0.aar">
+        <sha256 value="9402442cdc5a43cf62fb14f8cf98c63342d4d9d9b805c8033c6cf7e802749ac1" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+      <artifact name="drawerlayout-1.0.0.pom">
+        <sha256 value="da6733425a83f5ce850878fa7201082345fed7c668dd58550fdd19c0396c6fa4" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+    </component>
+    <component group="androidx.interpolator" name="interpolator" version="1.0.0">
+      <artifact name="interpolator-1.0.0.aar">
+        <sha256 value="33193135a64fe21fa2c35eec6688f1a76e512606c0fc83dc1b689e37add7732a" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+      <artifact name="interpolator-1.0.0.pom">
+        <sha256 value="0ddc07cc39699f48ecd9ec894b5830c0f09e22e82959294edf37217224c88b7b" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+    </component>
+    <component group="androidx.loader" name="loader" version="1.0.0">
+      <artifact name="loader-1.0.0.aar">
+        <sha256 value="11f735cb3b55c458d470bed9e25254375b518b4b1bad6926783a7026db0f5025" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+      <artifact name="loader-1.0.0.pom">
+        <sha256 value="c978d550808b47434aa49a63164110a50b55b0bcc6160a93a2e37d5110df8c5e" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+    </component>
+    <component group="androidx.vectordrawable" name="vectordrawable-animated" version="1.1.0">
+      <artifact name="vectordrawable-animated-1.1.0.aar">
+        <sha256 value="76da2c502371d9c38054df5e2b248d00da87809ed058f3363eae87ce5e2403f8" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+      <artifact name="vectordrawable-animated-1.1.0.pom">
+        <sha256 value="276a20116b705fb75b9003ee9496c56f6fd3b32375fb232472811eba60a040bd" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+    </component>
+    <component group="androidx.vectordrawable" name="vectordrawable" version="1.1.0">
+      <artifact name="vectordrawable-1.1.0.aar">
+        <sha256 value="46fd633ac01b49b7fcabc263bf098c5a8b9e9a69774d234edcca04fb02df8e26" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+      <artifact name="vectordrawable-1.1.0.pom">
+        <sha256 value="5b0e2d5b2179e54804785cbc21ce5f473b5e1ddd55a57da482e94dcd39492bb2" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+    </component>
+    <component group="androidx.versionedparcelable" name="versionedparcelable" version="1.1.1">
+      <artifact name="versionedparcelable-1.1.1.aar">
+        <sha256 value="57e8d93260d18d5b9007c9eed3c64ad159de90c8609ebfc74a347cbd514535a4" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+      <artifact name="versionedparcelable-1.1.1.pom">
+        <sha256 value="5f51e65873ca612de3838fa90d2ee95b8d040efd31b9c390a19bf94d615cdb2f" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+    </component>
+    <component group="androidx.viewpager" name="viewpager" version="1.0.0">
+      <artifact name="viewpager-1.0.0.aar">
+        <sha256 value="147af4e14a1984010d8f155e5e19d781f03c1d70dfed02a8e0d18428b8fc8682" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+      <artifact name="viewpager-1.0.0.pom">
+        <sha256 value="1f72f836339d03c6eb013f65075e76ca87075a577578eb4f95f74a3a5d253128" origin="DEBUG_RUNTIME_PINNED_EXCEPTION" />
+      </artifact>
+    </component>
   </components>
 </verification-metadata>
