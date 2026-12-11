@@ -291,7 +291,7 @@ sqldelight {
     }
 }
 
-val torBundleVersion: String = providers.gradleProperty("tor.bundle.version").getOrElse("15.0.23")
+val torBundleVersion: String = providers.gradleProperty("tor.bundle.version").getOrElse("15.0.26")
 val torDistBase = "https://archive.torproject.org/tor-package-archive/torbrowser"
 
 data class TorPlatform(val key: String, val triple: String, val shaProp: String)
