@@ -465,3 +465,12 @@ tasks.matching {
 androidComponents.beforeVariants(androidComponents.selector().all()) {
     if (stadeCoreAndroid && it.buildType != "debug") it.enable = false
 }
+
+if (stadeCoreAndroid) {
+    dependencies {
+        constraints {
+            add("androidMainImplementation", "androidx.autofill:autofill:1.3.0")
+            add("androidMainImplementation", "androidx.customview:customview:1.2.0")
+        }
+    }
+}
