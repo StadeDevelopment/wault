@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import net.wault.AppContainer
 import net.wault.item.ItemContent
 import net.wault.security.copyToClipboard
@@ -73,6 +75,7 @@ fun ItemDetailScreen(
     onBack: () -> Unit,
     onEdit: (String) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val strings = LocalStrings.current
     val items by container.items.items.collectAsState()
     val item = remember(items, itemId) { items.firstOrNull { it.id == itemId } }
@@ -115,7 +118,7 @@ fun ItemDetailScreen(
                     strings.addToFavorites
                 },
                 tint = if (item.favorite) WaultColors.favorite else null,
-                onClick = { container.items.setFavorite(item.id, !item.favorite) }
+                onClick = { scope.launch { container.inSession { container.items.setFavorite(item.id, !item.favorite) } } }
             )
 
             Box {
@@ -136,7 +139,7 @@ fun ItemDetailScreen(
                             }
                         },
                         onClick = {
-                            container.items.moveToFolder(item.id, null)
+                            scope.launch { container.inSession { container.items.moveToFolder(item.id, null) } }
                             folderMenuOpen = false
                         }
                     )
@@ -149,7 +152,7 @@ fun ItemDetailScreen(
                                 }
                             },
                             onClick = {
-                                container.items.moveToFolder(item.id, folder.id)
+                                scope.launch { container.inSession { container.items.moveToFolder(item.id, folder.id) } }
                                 folderMenuOpen = false
                             }
                         )
@@ -258,8 +261,7 @@ fun ItemDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    container.items.delete(item.id)
-                    onBack()
+                    scope.launch { container.inSession { container.items.delete(item.id) } }
                 }) {
                     Text(strings.delete, color = MaterialTheme.colorScheme.error)
                 }

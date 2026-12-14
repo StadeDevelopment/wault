@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import net.wault.AppContainer
 import net.wault.item.ItemContent
 import net.wault.item.ItemSearch
@@ -73,6 +75,7 @@ fun VaultScreen(
     onCreate: (ItemType) -> Unit,
     onLock: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val strings = LocalStrings.current
     val items by container.items.items.collectAsState()
     val folders by container.folders.folders.collectAsState()
@@ -274,9 +277,11 @@ fun VaultScreen(
             initialIcon = FolderIcons.DEFAULT_ID,
             onDismiss = { newFolderOpen = false },
             onConfirm = { name, icon ->
-                val created = container.folders.create(name, icon)
-                filter = VaultFilter.InFolder(created.id)
                 newFolderOpen = false
+                scope.launch {
+                    val created = container.inSession { container.folders.create(name, icon) } ?: return@launch
+                    filter = VaultFilter.InFolder(created.id)
+                }
             }
         )
     }
@@ -288,7 +293,7 @@ fun VaultScreen(
             initialIcon = folder.icon,
             onDismiss = { editingFolder = null },
             onConfirm = { name, icon ->
-                container.folders.update(folder.id, name, icon)
+                scope.launch { container.inSession { container.folders.update(folder.id, name, icon) } }
                 editingFolder = null
             }
         )

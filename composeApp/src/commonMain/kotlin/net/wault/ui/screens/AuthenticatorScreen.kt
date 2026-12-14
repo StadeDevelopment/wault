@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import net.wault.AppContainer
 import net.wault.currentTimeMillis
 import net.wault.item.ItemContent
@@ -169,6 +171,8 @@ fun AuthenticatorScreen(
 
 @Composable
 private fun TotpImportDialog(container: AppContainer, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var importing by remember { mutableStateOf(false) }
     val strings = LocalStrings.current
     var pasted by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(isCameraScanSupported) }
@@ -281,8 +285,16 @@ private fun TotpImportDialog(container: AppContainer, onDismiss: () -> Unit) {
         confirmButton = {
             if (ready != null) {
                 TextButton(onClick = {
-                    container.importTotpCodes(ready.codes)
-                    onDismiss()
+                    if (importing) return@TextButton
+                    importing = true
+                    scope.launch {
+                        try {
+                            container.inSession { container.importTotpCodes(ready.codes) } ?: return@launch
+                            onDismiss()
+                        } finally {
+                            importing = false
+                        }
+                    }
                 }) {
                     Text(strings.importAction)
                 }

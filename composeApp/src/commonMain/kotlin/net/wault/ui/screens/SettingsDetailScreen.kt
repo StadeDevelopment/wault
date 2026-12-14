@@ -60,7 +60,6 @@ import net.wault.importer.VaultImporter
 import net.wault.importer.pickTextFile
 import net.wault.security.AutoLock
 import net.wault.security.clearBiometricUnlock
-import net.wault.security.hasBiometricSecret
 import net.wault.security.isBiometricAvailable
 import net.wault.security.isBiometricEnrolled
 import net.wault.ui.SettingsSection
@@ -170,14 +169,18 @@ private fun AppearanceSection() {
 
 @Composable
 private fun SecuritySection(container: AppContainer) {
+    val scope = rememberCoroutineScope()
     val strings = LocalStrings.current
 
     var autoLock by remember { mutableStateOf(container.secrets.autoLockSeconds()) }
     var autoLockOpen by remember { mutableStateOf(false) }
     var clipboardClear by remember { mutableStateOf(container.secrets.isClipboardClearEnabled()) }
     var hasDuress by remember { mutableStateOf(container.secrets.hasDuressPassword()) }
-    var biometricOn by remember {
-        mutableStateOf(container.secrets.isBiometricEnabled() && hasBiometricSecret())
+    var biometricOn by remember { mutableStateOf(false) }
+    var biometricReady by remember { mutableStateOf(false) }
+    LaunchedEffect(container) {
+        biometricOn = container.biometricEnabled()
+        biometricReady = true
     }
     var biometricEnrollOpen by remember { mutableStateOf(false) }
     var changePasswordOpen by remember { mutableStateOf(false) }
@@ -201,14 +204,18 @@ private fun SecuritySection(container: AppContainer) {
                     subtitle = strings.settingsBiometricsBody,
                     icon = Icons.Default.Fingerprint,
                     checked = biometricOn,
-                    enabled = isBiometricEnrolled(),
+                    enabled = biometricReady && isBiometricEnrolled(),
                     onCheckedChange = { wanted ->
                         if (wanted) {
                             biometricEnrollOpen = true
                         } else {
-                            clearBiometricUnlock()
-                            container.secrets.setBiometricEnabled(false)
-                            biometricOn = false
+                            scope.launch {
+                                container.inSession {
+                                    clearBiometricUnlock()
+                                    container.secrets.setBiometricEnabled(false)
+                                } ?: return@launch
+                                biometricOn = false
+                            }
                         }
                     }
                 )
@@ -221,8 +228,10 @@ private fun SecuritySection(container: AppContainer) {
                 icon = Icons.Default.ContentPaste,
                 checked = clipboardClear,
                 onCheckedChange = {
-                    clipboardClear = it
-                    container.secrets.setClipboardClearEnabled(it)
+                    scope.launch {
+                        container.inSession { container.secrets.setClipboardClearEnabled(it) } ?: return@launch
+                        clipboardClear = it
+                    }
                 }
             )
         }
@@ -271,9 +280,11 @@ private fun SecuritySection(container: AppContainer) {
             selected = autoLock,
             labelOf = { autoLockLabel(it) },
             onSelect = {
-                autoLock = it
-                container.secrets.setAutoLockSeconds(it)
-                autoLockOpen = false
+                scope.launch {
+                    container.inSession { container.secrets.setAutoLockSeconds(it) } ?: return@launch
+                    autoLock = it
+                    autoLockOpen = false
+                }
             },
             onDismiss = { autoLockOpen = false }
         )
@@ -421,7 +432,12 @@ private fun AutofillSection(container: AppContainer) {
 private fun SyncSection(container: AppContainer, onOpenDevices: () -> Unit) {
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
-    var syncEnabled by remember { mutableStateOf(container.secrets.isSyncEnabled()) }
+    var syncEnabled by remember { mutableStateOf(false) }
+    var syncReady by remember { mutableStateOf(false) }
+    LaunchedEffect(container) {
+        syncEnabled = container.inSession { container.secrets.isSyncEnabled() } ?: return@LaunchedEffect
+        syncReady = true
+    }
 
     SettingsGroup {
         row {
@@ -430,11 +446,17 @@ private fun SyncSection(container: AppContainer, onOpenDevices: () -> Unit) {
                 subtitle = strings.settingsSyncEnabledBody,
                 icon = Icons.Default.Sync,
                 checked = syncEnabled,
-                onCheckedChange = {
-                    syncEnabled = it
-                    container.secrets.setSyncEnabled(it)
+                enabled = syncReady,
+                onCheckedChange = { enabled ->
                     scope.launch {
-                        if (it) runCatching { container.sync.start() } else runCatching { container.sync.stop() }
+                        syncReady = false
+                        try {
+                            container.inSession { container.secrets.setSyncEnabled(enabled) } ?: return@launch
+                            syncEnabled = enabled
+                            if (enabled) runCatching { container.sync.start() } else runCatching { container.sync.stop() }
+                        } finally {
+                            syncReady = true
+                        }
                     }
                 }
             )
@@ -531,9 +553,17 @@ private fun DataSection(container: AppContainer, onWiped: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val count = container.applyImport(preview)
-                    importMessage = strings.importDone(count)
-                    importPreview = null
+                    if (importBusy) return@TextButton
+                    importBusy = true
+                    scope.launch {
+                        try {
+                            val count = container.inSession { container.applyImport(preview) } ?: return@launch
+                            importMessage = strings.importDone(count)
+                            importPreview = null
+                        } finally {
+                            importBusy = false
+                        }
+                    }
                 }) {
                     Text(strings.importAction)
                 }

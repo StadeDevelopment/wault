@@ -25,12 +25,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import net.wault.AppContainer
 import net.wault.item.ItemContent
 import net.wault.item.ItemType
@@ -49,6 +51,8 @@ fun ItemEditScreen(
     type: ItemType,
     onDone: (String?) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     val strings = LocalStrings.current
     val existing = remember(itemId) { itemId?.let { container.items.byId(it) } }
     val existingContent = existing?.content
@@ -122,15 +126,22 @@ fun ItemEditScreen(
                 actions = {
                     TextButton(
                         onClick = {
+                            if (saving) return@TextButton
                             val content = build()
-                            val saved = if (existing == null) {
-                                container.items.create(content).id
-                            } else {
-                                container.items.update(existing.id) { content }?.id
+                            saving = true
+                            scope.launch {
+                                try {
+                                    val saved = container.inSession {
+                                        if (existing == null) container.items.create(content).id
+                                        else container.items.update(existing.id) { content }?.id
+                                    } ?: return@launch
+                                    onDone(saved)
+                                } finally {
+                                    saving = false
+                                }
                             }
-                            onDone(saved)
                         },
-                        enabled = title.isNotBlank()
+                        enabled = !saving && title.isNotBlank()
                     ) {
                         Text(strings.save)
                     }
