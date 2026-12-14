@@ -289,6 +289,7 @@ class TorTransport(
                 if (result != null) return result
                 lastError = IllegalStateException("Tor connect timed out")
             } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 lastError = error
             }
             if (attempt < 2) delay(1_500L * (attempt + 1))

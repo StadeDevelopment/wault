@@ -1,6 +1,8 @@
 package net.wault.sync
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.time.TimeSource
 import net.wault.transport.TransportType
 
@@ -31,3 +33,6 @@ internal suspend fun awaitTransportReadiness(
         delay(pollMillis)
     }
 }
+
+internal suspend fun <T> runOnNetworkDispatcher(dispatcher: CoroutineDispatcher, block: suspend () -> T): T =
+    withContext(dispatcher) { block() }

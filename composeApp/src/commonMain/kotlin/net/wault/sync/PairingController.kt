@@ -7,6 +7,8 @@ import net.wault.security.Vault
 import net.wault.transport.ConnectionRegistry
 import net.wault.transport.TransportType
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +29,8 @@ class PairingController(
     private val devices: DeviceManager,
     private val vault: Vault,
     private val transports: ConnectionRegistry,
-    private val sync: SyncService
+    private val sync: SyncService,
+    private val networkDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
     private val _state = MutableStateFlow<PairingState>(PairingState.Idle)
     val state: StateFlow<PairingState> = _state.asStateFlow()
@@ -77,6 +80,10 @@ class PairingController(
     }
 
     suspend fun join(scanned: String, masterPassword: String?) {
+        runOnNetworkDispatcher(networkDispatcher) { joinOnNetworkDispatcher(scanned, masterPassword) }
+    }
+
+    private suspend fun joinOnNetworkDispatcher(scanned: String, masterPassword: String?) {
         val peerOffer = pairing.decodeOffer(scanned)
         if (peerOffer == null) {
             _state.value = PairingState.Error(
