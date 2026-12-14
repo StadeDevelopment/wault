@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal expect fun <T> withPairingLock(lock: Any, block: () -> T): T
+
 sealed interface PairingState {
     data object Idle : PairingState
     data class Showing(val payload: String) : PairingState
@@ -36,24 +38,48 @@ class PairingController(
     val state: StateFlow<PairingState> = _state.asStateFlow()
 
     private var confirmation: CompletableDeferred<Boolean>? = null
-    private var hostOffer: PairingOffer? = null
+    private val lock = Any()
+    private var active: Any? = null
+
+    private fun begin(): Any = withPairingLock(lock) {
+        clear()
+        Any().also {
+            active = it
+            _state.value = PairingState.Connecting
+        }
+    }
+
+    private fun clear() {
+        active = null
+        sync.pairingAcceptor = null
+        val pending = confirmation
+        confirmation = null
+        pending?.complete(false)
+    }
+
+    private fun finish(attempt: Any, state: PairingState) = withPairingLock(lock) {
+        if (active === attempt) {
+            clear()
+            _state.value = state
+        }
+    }
 
     fun currentPayload(): String? = (_state.value as? PairingState.Showing)?.payload
 
     suspend fun startHosting() {
+        val attempt = begin()
         val vaultId = vault.vaultId()
         if (vaultId == null) {
-            _state.value = PairingState.Error("this device has no vault yet")
+            finish(attempt, PairingState.Error("this device has no vault yet"))
             return
         }
 
-        _state.value = PairingState.Connecting
         awaitReachableAddress(setOf(TransportType.LAN, TransportType.TOR), LAN_READINESS_TIMEOUT_MS)
 
         val onion = transports.get(TransportType.TOR)?.selfAddress()
         val lan = transports.get(TransportType.LAN)?.selfAddress()
         if (onion == null && lan == null) {
-            _state.value = PairingState.Error("this device is not reachable yet, check Sync settings")
+            finish(attempt, PairingState.Error("this device is not reachable yet, check Sync settings"))
             return
         }
 
@@ -63,37 +89,48 @@ class PairingController(
             onionAddress = onion,
             lanHint = lan
         )
-        hostOffer = offer
-        _state.value = PairingState.Showing(pairing.encodeOffer(offer))
-
-        sync.pairingAcceptor = { connection ->
-            _state.value = PairingState.Connecting
-            val outcome = try {
-                protocol.host(connection, offer) { sas -> awaitConfirmation(sas) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                PairingOutcome.Failed("Wault v2 pairing failed")
+        val payload = pairing.encodeOffer(offer)
+        withPairingLock(lock) {
+            if (active !== attempt) return@withPairingLock
+            sync.pairingAcceptor = accept@{ connection ->
+                val claimed = withPairingLock(lock) {
+                    if (active !== attempt || sync.pairingAcceptor == null) false
+                    else {
+                        sync.pairingAcceptor = null
+                        _state.value = PairingState.Connecting
+                        true
+                    }
+                }
+                if (!claimed) return@accept
+                val outcome = try {
+                    protocol.host(connection, offer) { sas -> awaitConfirmation(attempt, sas) }
+                } catch (cancelled: CancellationException) {
+                    finish(attempt, PairingState.Idle)
+                    throw cancelled
+                } catch (_: Exception) {
+                    PairingOutcome.Failed("Wault v2 pairing failed")
+                }
+                applyOutcome(attempt, outcome)
             }
-            applyOutcome(outcome)
+            _state.value = PairingState.Showing(payload)
         }
     }
 
     suspend fun join(scanned: String, masterPassword: String?) {
-        runOnNetworkDispatcher(networkDispatcher) { joinOnNetworkDispatcher(scanned, masterPassword) }
+        val attempt = begin()
+        runOnNetworkDispatcher(networkDispatcher) { joinOnNetworkDispatcher(attempt, scanned, masterPassword) }
     }
 
-    private suspend fun joinOnNetworkDispatcher(scanned: String, masterPassword: String?) {
+    private suspend fun joinOnNetworkDispatcher(attempt: Any, scanned: String, masterPassword: String?) {
         val peerOffer = pairing.decodeOffer(scanned)
         if (peerOffer == null) {
-            _state.value = PairingState.Error(
+            finish(attempt, PairingState.Error(
                 if (scanned.trim().startsWith("wault://pair?d=")) "Update both devices to Wault pairing v2"
                 else "that is not a Wault pairing code"
-            )
+            ))
             return
         }
 
-        _state.value = PairingState.Connecting
         val advertised = advertisedTransportTypes(peerOffer.lanHint, peerOffer.onionAddress)
         awaitReachableAddress(advertised, readinessTimeoutFor(advertised))
 
@@ -106,7 +143,7 @@ class PairingController(
 
         val addresses = listOfNotNull(peerOffer.lanHint, peerOffer.onionAddress)
         if (addresses.isEmpty()) {
-            _state.value = PairingState.Error("that device did not advertise a reachable address")
+            finish(attempt, PairingState.Error("that device did not advertise a reachable address"))
             return
         }
 
@@ -114,32 +151,25 @@ class PairingController(
             val connection = sync.dialForPairing(address) ?: continue
             val outcome = runCatching {
                 protocol.join(connection, peerOffer, myOffer, masterPassword) { sas ->
-                    awaitConfirmation(sas)
+                    awaitConfirmation(attempt, sas)
                 }
             }.getOrElse {
                 if (it is CancellationException) throw it
                 PairingOutcome.Failed("Wault v2 pairing failed")
             }
             runCatching { connection.close() }
-            applyOutcome(outcome)
-            if (outcome is PairingOutcome.Paired) return
-            if (outcome is PairingOutcome.Declined || outcome is PairingOutcome.PeerDeclined || outcome is PairingOutcome.Failed) return
+            applyOutcome(attempt, outcome)
+            return
         }
-
-        if (_state.value !is PairingState.Done) {
-            _state.value = PairingState.Error("could not reach that device")
-        }
+        finish(attempt, PairingState.Error("could not reach that device"))
     }
 
     fun confirm(accepted: Boolean) {
-        confirmation?.complete(accepted)
+        withPairingLock(lock) { confirmation }?.complete(accepted)
     }
 
-    fun cancel() {
-        confirmation?.complete(false)
-        confirmation = null
-        hostOffer = null
-        sync.pairingAcceptor = null
+    fun cancel() = withPairingLock(lock) {
+        clear()
         _state.value = PairingState.Idle
     }
 
@@ -148,21 +178,30 @@ class PairingController(
         return awaitTransportReadiness(required, timeoutMillis) { type -> transports.get(type)?.selfAddress() != null }
     }
 
-    private suspend fun awaitConfirmation(sas: String): Boolean {
+    private suspend fun awaitConfirmation(attempt: Any, sas: String): Boolean {
         val deferred = CompletableDeferred<Boolean>()
-        confirmation = deferred
-        _state.value = PairingState.Confirming(sas)
+        withPairingLock(lock) {
+            if (active !== attempt) deferred.complete(false)
+            else {
+                confirmation = deferred
+                _state.value = PairingState.Confirming(sas)
+            }
+        }
         val accepted = deferred.await()
-        confirmation = null
-        if (accepted) _state.value = PairingState.Working
-        return accepted
+        return withPairingLock(lock) {
+            if (active !== attempt || confirmation !== deferred) false
+            else {
+                confirmation = null
+                if (accepted) _state.value = PairingState.Working
+                accepted
+            }
+        }
     }
 
-    private suspend fun applyOutcome(outcome: PairingOutcome) {
-        _state.value = when (outcome) {
+    private suspend fun applyOutcome(attempt: Any, outcome: PairingOutcome) {
+        val result = when (outcome) {
             is PairingOutcome.Paired -> {
                 devices.load()
-                sync.pairingAcceptor = null
                 runCatching { sync.syncNow() }
                 PairingState.Done(outcome.label)
             }
@@ -172,5 +211,6 @@ class PairingController(
             PairingOutcome.TimedOut -> PairingState.Error("the other device stopped responding")
             is PairingOutcome.Failed -> PairingState.Error(outcome.reason)
         }
+        finish(attempt, result)
     }
 }
