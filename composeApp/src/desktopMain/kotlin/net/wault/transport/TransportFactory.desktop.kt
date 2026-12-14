@@ -1,5 +1,6 @@
 package net.wault.transport
 
+import net.wault.lanTransportDisabled
 import net.wault.security.vaultDirectory
 import net.wault.transport.tor.EmbeddedTorManager
 import net.wault.transport.tor.TorBinaryLoader
@@ -16,11 +17,14 @@ actual fun platformTransports(
         layoutProvider = { TorBinaryLoader.prepare(appRoot) },
         onionKeyProtection = desktopOnionKeyProtection()
     )
-    return listOf(
-        LanTransport(nodeId = nodeId),
-        TorTransport(
-            configProvider = { settings.get(TransportType.TOR).config },
-            embedded = embedded
-        )
+    return desktopTransportPlugins(
+        lanDisabled = lanTransportDisabled(),
+        lanTransport = { LanTransport(nodeId = nodeId) },
+        torTransport = {
+            TorTransport(
+                configProvider = { settings.get(TransportType.TOR).config },
+                embedded = embedded
+            )
+        }
     )
 }
