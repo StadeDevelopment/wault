@@ -5,9 +5,12 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFileAttributeView
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class OnionKeyFileTest {
     @Test
@@ -46,6 +49,57 @@ class OnionKeyFileTest {
             protected[protected.lastIndex] = (protected.last().toInt() xor 1).toByte()
             Files.write(path, protected)
             assertFailsWith<javax.crypto.AEADBadTagException> { OnionKeyFile(path, fixture).read() }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun exclusivePublishMovesTheRecordIntoPlaceWithASingleLink() {
+        val directory = Files.createTempDirectory("onion-publish-test")
+        try {
+            val temporary = Files.write(directory.resolve(".onion-a.tmp"), byteArrayOf(1, 2, 3))
+            val target = directory.resolve("onion.key")
+            publishWithoutReplacing(temporary, target)
+            assertFalse(Files.exists(temporary))
+            assertContentEquals(byteArrayOf(1, 2, 3), Files.readAllBytes(target))
+            if (Files.getFileAttributeView(target, PosixFileAttributeView::class.java) != null) {
+                assertEquals(1, Files.getAttribute(target, "unix:nlink"))
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun exclusivePublishRefusesExistingTargetsAndDanglingLinks() {
+        val directory = Files.createTempDirectory("onion-publish-test")
+        try {
+            val target = directory.resolve("onion.key")
+            Files.write(target, byteArrayOf(9))
+            val temporary = Files.write(directory.resolve(".onion-b.tmp"), byteArrayOf(4))
+            assertFailsWith<FileAlreadyExistsException> { publishWithoutReplacing(temporary, target) }
+            assertContentEquals(byteArrayOf(9), Files.readAllBytes(target))
+            assertTrue(Files.exists(temporary))
+
+            val dangling = directory.resolve("dangling.key")
+            Files.createSymbolicLink(dangling, directory.resolve("missing"))
+            assertFailsWith<FileAlreadyExistsException> { publishWithoutReplacing(temporary, dangling) }
+            assertTrue(Files.isSymbolicLink(dangling))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unprotectedCreateLeavesNoTemporaryRecords() {
+        val directory = Files.createTempDirectory("onion-key-test")
+        try {
+            OnionKeyFile(directory.resolve("onion.key")).create("ED25519-V3:" + "C".repeat(86) + "==")
+            val leftovers = Files.list(directory).use { entries ->
+                entries.map { it.fileName.toString() }.filter { it.endsWith(".tmp") }.toList()
+            }
+            assertEquals(emptyList<String>(), leftovers)
         } finally {
             directory.toFile().deleteRecursively()
         }

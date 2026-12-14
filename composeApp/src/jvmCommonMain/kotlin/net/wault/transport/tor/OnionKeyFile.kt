@@ -2,6 +2,7 @@ package net.wault.transport.tor
 
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
@@ -112,7 +113,7 @@ internal class OnionKeyFile(private val file: Path, private val protection: Onio
                 channel.force(true)
             }
             if (replace) Files.move(temporary, file, ATOMIC_MOVE, REPLACE_EXISTING)
-            else Files.createLink(file, temporary)
+            else publishWithoutReplacing(temporary, file)
             if (posix) FileChannel.open(parent, READ).use { it.force(true) }
         } finally {
             Files.deleteIfExists(temporary)
@@ -120,7 +121,6 @@ internal class OnionKeyFile(private val file: Path, private val protection: Onio
     }
 
     private fun <T> locked(action: () -> T): T {
-        if (protection == null) return action()
         return synchronized(LOCK) {
             Files.createDirectories(file.parent)
             val lock = file.resolveSibling("onion-key.lock")
@@ -143,4 +143,9 @@ internal class OnionKeyFile(private val file: Path, private val protection: Onio
         val OWNER_ONLY = PosixFilePermissions.fromString("rw-------")
         val KEY = Regex("ED25519-V3:[A-Za-z0-9+/]+={0,2}")
     }
+}
+
+internal fun publishWithoutReplacing(temporary: Path, target: Path) {
+    if (Files.exists(target, NOFOLLOW_LINKS)) throw FileAlreadyExistsException(target.toString())
+    Files.move(temporary, target, ATOMIC_MOVE)
 }
