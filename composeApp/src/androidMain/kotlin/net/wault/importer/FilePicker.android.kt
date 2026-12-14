@@ -5,7 +5,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import net.wault.MainActivity
 import net.wault.requireAppContext
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
 actual suspend fun pickTextFile(): PickedFile? {
     val activity = MainActivity.currentActivity ?: return null
@@ -21,6 +23,10 @@ actual suspend fun pickTextFile(): PickedFile? {
         launcher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
     } ?: return null
 
+    return withContext(Dispatchers.IO) { readPickedFile(uri) }
+}
+
+private fun readPickedFile(uri: android.net.Uri): PickedFile? {
     val context = requireAppContext()
     val text = runCatching {
         context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }

@@ -75,6 +75,8 @@ import net.wault.ui.i18n.AppLocale
 import net.wault.ui.i18n.LocalStrings
 import net.wault.ui.i18n.localeDisplayName
 import net.wault.ui.theme.isDynamicColorSupported
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 @Composable
@@ -477,7 +479,7 @@ private fun DataSection(container: AppContainer, onWiped: () -> Unit) {
                             container.endExternalFlow()
                         }
                         if (picked != null) {
-                            val parsed = runCatching { VaultImporter.preview(picked.text) }
+                            val parsed = withContext(Dispatchers.Default) { runCatching { VaultImporter.preview(picked.text) } }
                             importPreview = parsed.getOrNull()
                             if (parsed.isFailure) importMessage = strings.importUnrecognised
                         }

@@ -32,7 +32,7 @@ class PairingController(
     private val vault: Vault,
     private val transports: ConnectionRegistry,
     private val sync: SyncService,
-    private val networkDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val networkDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val _state = MutableStateFlow<PairingState>(PairingState.Idle)
     val state: StateFlow<PairingState> = _state.asStateFlow()
@@ -68,6 +68,10 @@ class PairingController(
 
     suspend fun startHosting() {
         val attempt = begin()
+        runOnNetworkDispatcher(networkDispatcher) { prepareOffer(attempt) }
+    }
+
+    private suspend fun prepareOffer(attempt: Any) {
         val vaultId = vault.vaultId()
         if (vaultId == null) {
             finish(attempt, PairingState.Error("this device has no vault yet"))
@@ -153,11 +157,12 @@ class PairingController(
                 protocol.join(connection, peerOffer, myOffer, masterPassword) { sas ->
                     awaitConfirmation(attempt, sas)
                 }
+            }.also {
+                runCatching { connection.close() }
             }.getOrElse {
                 if (it is CancellationException) throw it
                 PairingOutcome.Failed("Wault v2 pairing failed")
             }
-            runCatching { connection.close() }
             applyOutcome(attempt, outcome)
             return
         }

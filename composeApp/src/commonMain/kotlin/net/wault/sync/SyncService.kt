@@ -12,7 +12,10 @@ import net.wault.transport.ConnectionRegistry
 import net.wault.transport.DiscoverableTransport
 import net.wault.transport.TransportSettings
 import net.wault.transport.TransportType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -63,32 +66,39 @@ class SyncService(
     private val peerAuth = SyncPeerAuth(platformCrypto())
     private val exchangeLocks = mutableMapOf<String, Mutex>()
     private val locksMutex = Mutex()
+    private val lifecycle = Mutex()
+    @Volatile
     private var running = false
 
     @Volatile
     var pairingAcceptor: (suspend (Connection) -> Unit)? = null
 
-    suspend fun start() {
-        if (running) return
+    suspend fun start() = lifecycle.withLock {
+        if (running) return@withLock
+        val enabled = withContext(Dispatchers.IO) {
+            transports.all().filter { settings.get(it.type).enabled }
+        }
         running = true
-        for (plugin in transports.all()) {
-            if (!settings.get(plugin.type).enabled) continue
-            scope.launch {
+        for (plugin in enabled) {
+            scope.launch(Dispatchers.IO) {
                 runCatching { plugin.start { connection -> serve(connection) } }
             }
         }
-        scope.launch { periodicSync() }
+        scope.launch(Dispatchers.IO) { periodicSync() }
+        Unit
     }
 
-    suspend fun stop() {
+    suspend fun stop() = lifecycle.withLock {
         running = false
-        transports.all().forEach { runCatching { it.stop() } }
+        withContext(Dispatchers.IO) {
+            transports.all().forEach { runCatching { it.stop() } }
+        }
     }
 
-    suspend fun syncNow() {
-        if (!isEnabled()) return
+    suspend fun syncNow() = withContext(Dispatchers.IO) {
+        if (!isEnabled()) return@withContext
         for (peer in devices.peers()) {
-            scope.launch { runCatching { dial(peer.id) } }
+            scope.launch(Dispatchers.IO) { runCatching { dial(peer.id) } }
         }
     }
 
@@ -181,13 +191,18 @@ class SyncService(
     suspend fun dialForPairing(address: String): Connection? {
         val plugin = transports.all().firstOrNull { address.startsWith(it.type.scheme()) } ?: return null
         if (!settings.get(plugin.type).enabled) return null
-        val connection = runCatching { plugin.connect(address) }.getOrNull() ?: return null
+        val connection = runCatching { plugin.connect(address) }.getOrElse {
+            if (it is CancellationException) throw it
+            null
+        } ?: return null
         val sent = runCatching {
             connection.handshakeLinkBinding()
             connection.send(PAIRING_HELLO.encodeToByteArray())
-        }.isSuccess
-        if (!sent) {
+        }
+        if (sent.isFailure) {
             runCatching { connection.close() }
+            val failure = sent.exceptionOrNull()
+            if (failure is CancellationException) throw failure
             return null
         }
         return connection
