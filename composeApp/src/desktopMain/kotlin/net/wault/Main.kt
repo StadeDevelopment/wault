@@ -23,28 +23,31 @@ private fun openContainer(vault: net.wault.security.Vault): AppContainer? = runC
     )
 }.getOrNull()
 
-fun main() = application {
-    val vault = createVault()
-    val container = openContainer(vault)
+fun main() {
+    validateTestEnvironmentSwitches()
+    application {
+        val vault = createVault()
+        val container = openContainer(vault)
 
-    installShutdownLock {
-        runCatching { vault.lock() }
-        runCatching { runBlocking { container?.close() } }
-    }
-
-    Window(
-        onCloseRequest = {
+        installShutdownLock {
+            runCatching { vault.lock() }
             runCatching { runBlocking { container?.close() } }
-            exitApplication()
-        },
-        title = "Wault",
-        icon = painterResource("wault_icon.png"),
-        state = rememberWindowState(size = DpSize(420.dp, 780.dp))
-    ) {
-        if (container == null) {
-            MaterialTheme { Text("Wault could not open its vault directory.") }
-        } else {
-            WaultApp(container = container, rebuild = { openContainer(vault) })
+        }
+
+        Window(
+            onCloseRequest = {
+                runCatching { runBlocking { container?.close() } }
+                exitApplication()
+            },
+            title = "Wault",
+            icon = painterResource("wault_icon.png"),
+            state = rememberWindowState(size = DpSize(420.dp, 780.dp))
+        ) {
+            if (container == null) {
+                MaterialTheme { Text("Wault could not open its vault directory.") }
+            } else {
+                WaultApp(container = container, rebuild = { openContainer(vault) })
+            }
         }
     }
 }
