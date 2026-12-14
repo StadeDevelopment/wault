@@ -22,7 +22,8 @@ class EmbeddedTorManager(
     private val virtualPort: Int = 7901,
     private val layoutProvider: () -> TorLayout,
     private val onionKeyProtection: OnionKeyProtection? = null,
-    private val pidProvider: () -> Long = { currentPid() }
+    private val pidProvider: () -> Long = { currentPid() },
+    private val onionKeyPublication: OnionKeyPublication = OnionKeyPublication.forRuntime()
 ) : EmbeddedTorRuntime {
 
     private val mutex = Mutex()
@@ -50,6 +51,7 @@ class EmbeddedTorManager(
         try {
             withContext(Dispatchers.IO) { bootInternal(localPort, bridges) }
         } catch (error: Throwable) {
+            runCatching { stopRuntime() }.onFailure(error::addSuppressed)
             status.value = TorStatus.Failed(error.message ?: error::class.simpleName ?: "unknown")
             throw error
         }
@@ -139,7 +141,7 @@ class EmbeddedTorManager(
             }, timeoutMillis = 180_000)
             if (!bootstrapped) error("Tor bootstrap timed out")
             client.subscribeHsDescEvents()
-            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath(), onionKeyProtection)
+            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath(), onionKeyProtection, onionKeyPublication)
             val existingKey = keyStore.read()
             val onion = client.addOnion(existingKey, virtualPort, localTarget)
             if (existingKey == null) keyStore.create(checkNotNull(onion.privateKey))
@@ -200,7 +202,7 @@ class EmbeddedTorManager(
         TorControlClient("127.0.0.1", ctrl, connectTimeoutMillis = 2_000).use { client ->
             client.authenticate(cookie)
             client.subscribeHsDescEvents()
-            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath(), onionKeyProtection)
+            val keyStore = OnionKeyFile(File(appRoot, "tor/onion.key").toPath(), onionKeyProtection, onionKeyPublication)
             val existingKey = keyStore.read() ?: throw MissingOnionKey()
             runCatching { client.delOnion(hostname.removeSuffix(".onion")) }
             val onion = client.addOnion(existingKey, virtualPort, newLocalPort)
