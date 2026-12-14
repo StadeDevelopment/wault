@@ -7,13 +7,9 @@ import net.wault.security.Vault
 import net.wault.transport.ConnectionRegistry
 import net.wault.transport.TransportType
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-private const val ADDRESS_ATTEMPTS = 25
-private const val ADDRESS_POLL_MS = 200L
 
 sealed interface PairingState {
     data object Idle : PairingState
@@ -49,7 +45,7 @@ class PairingController(
         }
 
         _state.value = PairingState.Connecting
-        awaitReachableAddress()
+        awaitReachableAddress(setOf(TransportType.LAN, TransportType.TOR), LAN_READINESS_TIMEOUT_MS)
 
         val onion = transports.get(TransportType.TOR)?.selfAddress()
         val lan = transports.get(TransportType.LAN)?.selfAddress()
@@ -91,7 +87,8 @@ class PairingController(
         }
 
         _state.value = PairingState.Connecting
-        awaitReachableAddress()
+        val advertised = advertisedTransportTypes(peerOffer.lanHint, peerOffer.onionAddress)
+        awaitReachableAddress(advertised, readinessTimeoutFor(advertised))
 
         val myOffer = pairing.createOffer(
             vaultId = peerOffer.vaultId,
@@ -139,14 +136,9 @@ class PairingController(
         _state.value = PairingState.Idle
     }
 
-    private suspend fun awaitReachableAddress() {
+    private suspend fun awaitReachableAddress(required: Set<TransportType>, timeoutMillis: Long): TransportType? {
         runCatching { sync.start() }
-        repeat(ADDRESS_ATTEMPTS) {
-            val ready = transports.get(TransportType.LAN)?.selfAddress() != null ||
-                transports.get(TransportType.TOR)?.selfAddress() != null
-            if (ready) return
-            delay(ADDRESS_POLL_MS)
-        }
+        return awaitTransportReadiness(required, timeoutMillis) { type -> transports.get(type)?.selfAddress() != null }
     }
 
     private suspend fun awaitConfirmation(sas: String): Boolean {
