@@ -22,6 +22,7 @@ import net.wault.security.AutoLock
 import net.wault.security.LockPolicy
 import net.wault.security.SecretBox
 import net.wault.security.SecretStore
+import net.wault.security.UnlockAttempt
 import net.wault.security.Vault
 import net.wault.security.VaultRotation
 import net.wault.security.defaultDeviceLabel
@@ -101,6 +102,8 @@ class AppContainer(
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + backgroundFailures)
 
+    internal val unlockAttempt = UnlockAttempt()
+
     val sync = SyncService(
         transports = transports,
         settings = transportSettings,
@@ -110,7 +113,7 @@ class AppContainer(
         vault = vault,
         rotation = rotation,
         scope = appScope,
-        isEnabled = { secrets.isSyncEnabled() && vault.isUnlocked() },
+        isEnabled = { !unlockAttempt.pending && secrets.isSyncEnabled() && vault.isUnlocked() },
         clock = clock
     )
 
@@ -149,6 +152,7 @@ class AppContainer(
     }
 
     fun lockNow() {
+        unlockAttempt.invalidate()
         clearDeadline()
         runCatching { vault.lock() }
         lockRequested.value = true
@@ -156,6 +160,7 @@ class AppContainer(
 
     fun onEnterBackground() {
         isAppInForeground.value = false
+        unlockAttempt.invalidate()
         if (!vault.isUnlocked()) return
 
         val timeout = autoLockSeconds()
@@ -182,7 +187,7 @@ class AppContainer(
     }
 
     fun isSessionValid(): Boolean {
-        if (isClosed) return false
+        if (isClosed || unlockAttempt.pending) return false
         if (!runCatching { vault.isUnlocked() }.getOrDefault(false)) return false
         if (LockPolicy.isExpired(clock(), sessionDeadline)) {
             lockNow()
@@ -302,6 +307,7 @@ class AppContainer(
 
     suspend fun wipeAllData() {
         isClosed = true
+        unlockAttempt.invalidate()
         quiesce()
         runCatching {
             db.waultDbQueries.transaction {
@@ -324,6 +330,7 @@ class AppContainer(
     suspend fun close() {
         if (isClosed) return
         isClosed = true
+        unlockAttempt.invalidate()
         quiesce()
         runCatching { vault.lock() }
         runCatching { driver.close() }

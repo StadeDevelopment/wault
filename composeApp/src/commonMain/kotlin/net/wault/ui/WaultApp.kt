@@ -171,7 +171,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
         WaultNavigator(if (container.vault.isInitialized()) Screen.Lock else Screen.Onboarding)
     }
     val screen = nav.current
-    var unlocked by remember { mutableStateOf(container.vault.isUnlocked()) }
+    var unlocked by remember { mutableStateOf(!container.unlockAttempt.pending && container.vault.isUnlocked()) }
     var barIntroPlayed by remember { mutableStateOf(false) }
     var measuredBarHeight by remember { mutableStateOf(0.dp) }
 

@@ -79,6 +79,7 @@ fun LockScreen(
     val scope = rememberCoroutineScope()
 
     var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
     var recoveryMode by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var lockoutUntil by remember { mutableStateOf(container.vault.lockoutUntilMillis()) }
@@ -102,12 +103,7 @@ fun LockScreen(
         now = container.vault.nowMillis()
     }
 
-    fun submit() {
-        val outcome = if (recoveryMode) {
-            container.vault.unlockWithRecoveryKey(password)
-        } else {
-            container.vault.unlock(password)
-        }
+    fun completeUnlock(outcome: UnlockOutcome) {
         when (outcome) {
             is UnlockOutcome.Success -> {
                 password = ""
@@ -129,17 +125,39 @@ fun LockScreen(
             }
             is UnlockOutcome.Duress -> {
                 password = ""
-                scope.launch {
-                    container.wipeAllData()
-                    onWiped()
-                }
+                onWiped()
             }
             UnlockOutcome.NotInitialized -> message = strings.vaultNotInitialized
             is UnlockOutcome.Error -> message = outcome.message
         }
     }
 
+    fun submit() {
+        if (busy || password.isEmpty() || !container.isAppInForeground.value) return
+        busy = true
+        val credential = password
+        val recovery = recoveryMode
+        scope.launch {
+            try {
+                val result = container.unlockAttempt.run(
+                    allowed = { !container.isClosed && container.isAppInForeground.value },
+                    unlock = {
+                        if (recovery) container.vault.unlockWithRecoveryKey(credential)
+                        else container.vault.unlock(credential)
+                    },
+                    relock = { container.vault.lock() },
+                    wipe = { container.wipeAllData() }
+                )
+                if (result == null) password = ""
+                else if (result != UnlockOutcome.Success || container.vault.isUnlocked()) completeUnlock(result)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     suspend fun promptBiometric(reportFailure: Boolean = true): Boolean {
+        if (busy || recoveryMode) return false
         val outcome = runCatching {
             requestBiometricUnlock(
                 strings.unlockTitle,
@@ -150,6 +168,7 @@ fun LockScreen(
 
         return when (outcome) {
             is BiometricOutcome.Success -> {
+                if (busy || recoveryMode || !container.isAppInForeground.value) return false
                 password = outcome.masterPassword
                 submit()
                 true
@@ -253,7 +272,7 @@ fun LockScreen(
                     onValueChange = { password = it; message = null },
                     placeholder = { Text(strings.recoveryKeyPlaceholder) },
                     singleLine = true,
-                    enabled = !lockedOut,
+                    enabled = !busy && !lockedOut,
                     shape = ConnectedField.leading,
                     modifier = Modifier.weight(1f).height(SUBMIT_SIZE)
                 )
@@ -262,7 +281,7 @@ fun LockScreen(
                     value = password,
                     onValueChange = { password = it; message = null },
                     label = strings.masterPasswordLabel,
-                    enabled = !lockedOut,
+                    enabled = !busy && !lockedOut,
                     imeAction = ImeAction.Go,
                     onImeAction = { if (!lockedOut && password.isNotEmpty()) submit() },
                     shape = ConnectedField.leading,
@@ -273,7 +292,7 @@ fun LockScreen(
 
             FilledIconButton(
                 onClick = { submit() },
-                enabled = !lockedOut && password.isNotEmpty(),
+                enabled = !busy && !lockedOut && password.isNotEmpty(),
                 shape = ConnectedField.trailing,
                 modifier = Modifier.size(SUBMIT_SIZE)
             ) {
@@ -303,7 +322,7 @@ fun LockScreen(
         if (!recoveryMode && biometricOffered) {
             Button(
                 onClick = { scope.launch { promptBiometric() } },
-                enabled = !lockedOut,
+                enabled = !busy && !lockedOut,
                 shape = ConnectedField.standalone,
                 modifier = Modifier.fillMaxWidth().height(SUBMIT_SIZE)
             ) {
@@ -315,7 +334,7 @@ fun LockScreen(
 
         Spacer(Modifier.height(4.dp))
 
-        TextButton(onClick = { recoveryMode = !recoveryMode; password = ""; message = null }) {
+        TextButton(enabled = !busy, onClick = { recoveryMode = !recoveryMode; password = ""; message = null }) {
             Text(if (recoveryMode) strings.back else strings.useRecoveryKey)
         }
 
