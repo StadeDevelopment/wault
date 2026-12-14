@@ -22,6 +22,7 @@ import net.wault.security.BiometricEnrollOutcome
 import net.wault.security.enrollBiometricUnlock
 import net.wault.ui.components.PasswordField
 import net.wault.ui.i18n.LocalStrings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private const val MIN_MASTER_PASSWORD_LENGTH = 12
@@ -39,13 +40,14 @@ internal fun BiometricEnrollDialog(
     var busy by remember { mutableStateOf(false) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(strings.settingsBiometrics) },
         text = {
             Column {
                 Text(strings.biometricNeedsPassword, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
                 PasswordField(
+                    enabled = !busy,
                     value = password,
                     onValueChange = { password = it; error = null },
                     label = strings.masterPasswordLabel,
@@ -61,22 +63,28 @@ internal fun BiometricEnrollDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (!container.secrets.verifyMasterPassword(password)) {
-                        error = strings.wrongCurrentPassword
-                        return@TextButton
-                    }
+                    if (busy) return@TextButton
+                    val submitted = password
                     busy = true
                     scope.launch {
+                        val valid = container.inSession(Dispatchers.Default) {
+                            container.secrets.verifyMasterPassword(submitted)
+                        }
+                        if (valid != true) {
+                            busy = false
+                            if (valid == false) error = strings.wrongCurrentPassword
+                            return@launch
+                        }
                         val outcome = enrollBiometricUnlock(
                             strings.biometricEnrollTitle,
                             strings.biometricEnrollSubtitle,
                             strings.cancel,
-                            password
+                            submitted
                         )
                         busy = false
                         when (outcome) {
                             BiometricEnrollOutcome.Success -> {
-                                container.secrets.setBiometricEnabled(true)
+                                container.inSession { container.secrets.setBiometricEnabled(true) } ?: return@launch
                                 onEnrolled()
                             }
                             BiometricEnrollOutcome.Cancelled -> onDismiss()
@@ -91,7 +99,7 @@ internal fun BiometricEnrollDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(strings.cancel) }
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }
@@ -107,21 +115,39 @@ internal fun ChangeMasterPasswordDialog(
     var confirmation by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+
     fun save() {
+        if (busy) return
         when {
             next.length < MIN_MASTER_PASSWORD_LENGTH -> error = strings.masterPasswordTooWeak
             next != confirmation -> error = strings.masterPasswordMismatch
-            !container.secrets.changeMasterPassword(current, next) -> error = strings.wrongCurrentPassword
-            else -> onDismiss()
+            else -> {
+                busy = true
+                val oldValue = current
+                val newValue = next
+                scope.launch {
+                    try {
+                        val changed = container.inSession(Dispatchers.Default) {
+                            container.secrets.changeMasterPassword(oldValue, newValue)
+                        } ?: return@launch
+                        if (changed) onDismiss() else error = strings.wrongCurrentPassword
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
         }
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(strings.settingsChangeMasterPassword) },
         text = {
             Column {
                 PasswordField(
+                    enabled = !busy,
                     value = current,
                     onValueChange = { current = it; error = null },
                     label = strings.currentPasswordLabel,
@@ -130,6 +156,7 @@ internal fun ChangeMasterPasswordDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 PasswordField(
+                    enabled = !busy,
                     value = next,
                     onValueChange = { next = it; error = null },
                     label = strings.newPasswordLabel,
@@ -138,6 +165,7 @@ internal fun ChangeMasterPasswordDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 PasswordField(
+                    enabled = !busy,
                     value = confirmation,
                     onValueChange = { confirmation = it; error = null },
                     label = strings.masterPasswordConfirmLabel,
@@ -151,10 +179,10 @@ internal fun ChangeMasterPasswordDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { save() }) { Text(strings.save) }
+            TextButton(enabled = !busy, onClick = { save() }) { Text(strings.save) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(strings.cancel) }
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }
@@ -166,18 +194,38 @@ internal fun DuressPasswordDialog(
     onChanged: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    fun update(value: String?) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val worker = if (value == null) Dispatchers.IO else Dispatchers.Default
+                container.inSession(worker) {
+                    if (value == null) container.secrets.clearDuressPassword()
+                    else container.secrets.setDuressPassword(value)
+                } ?: return@launch
+                onChanged()
+                onDismiss()
+            } finally {
+                busy = false
+            }
+        }
+    }
     val strings = LocalStrings.current
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(strings.settingsDuressPassword) },
         text = {
             Column {
                 Text(strings.settingsDuressPasswordBody, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
                 PasswordField(
+                    enabled = !busy,
                     value = password,
                     onValueChange = { password = it; error = null },
                     label = strings.duressPasswordLabel,
@@ -203,11 +251,9 @@ internal fun DuressPasswordDialog(
                         error = strings.masterPasswordTooWeak
                         return@TextButton
                     }
-                    container.secrets.setDuressPassword(password)
-                    onChanged()
-                    onDismiss()
+                    update(password)
                 },
-                enabled = password.isNotBlank()
+                enabled = !busy && password.isNotBlank()
             ) {
                 Text(strings.save)
             }
@@ -215,14 +261,12 @@ internal fun DuressPasswordDialog(
         dismissButton = {
             if (hasDuress) {
                 TextButton(onClick = {
-                    container.secrets.clearDuressPassword()
-                    onChanged()
-                    onDismiss()
+                    update(null)
                 }) {
                     Text(strings.settingsRemoveDuress, color = MaterialTheme.colorScheme.error)
                 }
             } else {
-                TextButton(onClick = onDismiss) { Text(strings.cancel) }
+                TextButton(enabled = !busy, onClick = onDismiss) { Text(strings.cancel) }
             }
         }
     )

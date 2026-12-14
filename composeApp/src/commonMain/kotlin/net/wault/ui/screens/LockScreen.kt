@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import net.wault.AppContainer
 import net.wault.security.BiometricOutcome
 import net.wault.security.UnlockOutcome
-import net.wault.security.hasBiometricSecret
 import net.wault.security.isBiometricEnrolled
 import net.wault.security.requestBiometricUnlock
 import net.wault.ui.LocalAppReady
@@ -83,10 +82,9 @@ fun LockScreen(
     var recoveryMode by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var lockoutUntil by remember { mutableStateOf(container.vault.lockoutUntilMillis()) }
-    var biometricOffered by remember {
-        mutableStateOf(
-            container.secrets.isBiometricEnabled() && isBiometricEnrolled() && hasBiometricSecret()
-        )
+    var biometricOffered by remember { mutableStateOf(false) }
+    LaunchedEffect(container) {
+        biometricOffered = container.biometricEnabled() && isBiometricEnrolled()
     }
     var now by remember { mutableStateOf(container.vault.nowMillis()) }
     var promptArmed by remember { mutableStateOf(true) }
@@ -174,8 +172,8 @@ fun LockScreen(
                 true
             }
             BiometricOutcome.Invalidated -> {
+                container.invalidateBiometric()
                 biometricOffered = false
-                container.secrets.setBiometricEnabled(false)
                 message = strings.biometricInvalidated
                 true
             }

@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import net.wault.AppContainer
 import net.wault.strength.StrengthMeter
 import net.wault.ui.components.PasswordField
@@ -34,7 +36,8 @@ private const val MIN_MASTER_PASSWORD_LENGTH = 12
 fun OnboardingScreen(
     container: AppContainer,
     onVaultCreated: (String) -> Unit,
-    onJoinVault: (String) -> Unit
+    onJoinVault: (String) -> Unit,
+    onSetupInterrupted: () -> Unit
 ) {
     val strings = LocalStrings.current
     var password by remember { mutableStateOf("") }
@@ -42,15 +45,28 @@ fun OnboardingScreen(
     var error by remember { mutableStateOf<String?>(null) }
 
     val report = remember(password) { StrengthMeter.evaluate(password) }
-    val canSubmit = password.length >= MIN_MASTER_PASSWORD_LENGTH && password == confirmation
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val canSubmit = !busy && password.length >= MIN_MASTER_PASSWORD_LENGTH && password == confirmation
 
-    fun create() {
+    fun create(join: Boolean = false) {
+        if (busy) return
         when {
             password.length < MIN_MASTER_PASSWORD_LENGTH -> error = strings.masterPasswordTooWeak
             password != confirmation -> error = strings.masterPasswordMismatch
             else -> {
-                val outcome = container.vault.setup(password)
-                onVaultCreated(outcome.recoveryKey)
+                busy = true
+                val submitted = password
+                scope.launch {
+                    try {
+                        val outcome = container.setupVault(submitted)
+                        if (outcome == null) onSetupInterrupted()
+                        else if (join) onJoinVault(submitted)
+                        else onVaultCreated(outcome.recoveryKey)
+                    } finally {
+                        busy = false
+                    }
+                }
             }
         }
     }
@@ -76,6 +92,7 @@ fun OnboardingScreen(
         Spacer(Modifier.height(32.dp))
 
         PasswordField(
+            enabled = !busy,
             value = password,
             onValueChange = { password = it; error = null },
             label = strings.masterPasswordLabel,
@@ -89,6 +106,7 @@ fun OnboardingScreen(
         Spacer(Modifier.height(16.dp))
 
         PasswordField(
+            enabled = !busy,
             value = confirmation,
             onValueChange = { confirmation = it; error = null },
             label = strings.masterPasswordConfirmLabel,
@@ -115,16 +133,7 @@ fun OnboardingScreen(
         Spacer(Modifier.height(8.dp))
 
         TextButton(
-            onClick = {
-                when {
-                    password.length < MIN_MASTER_PASSWORD_LENGTH -> error = strings.masterPasswordTooWeak
-                    password != confirmation -> error = strings.masterPasswordMismatch
-                    else -> {
-                        container.vault.setup(password)
-                        onJoinVault(password)
-                    }
-                }
-            },
+            onClick = { create(join = true) },
             enabled = canSubmit,
             modifier = Modifier.fillMaxWidth()
         ) {
