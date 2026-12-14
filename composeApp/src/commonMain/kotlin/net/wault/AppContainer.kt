@@ -37,9 +37,14 @@ import net.wault.totp.Totp
 import net.wault.transport.ConnectionRegistry
 import net.wault.transport.TransportPlugin
 import net.wault.transport.TransportSettings
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,6 +108,52 @@ class AppContainer(
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + backgroundFailures)
 
     internal val unlockAttempt = UnlockAttempt()
+    private val uiWork = Mutex()
+    @Volatile
+    private var settingUp = false
+    @Volatile
+    private var setupEpoch = Any()
+    internal val credentialsPending: Boolean get() = settingUp || unlockAttempt.pending
+    @Volatile
+    private var uiEpoch = Any()
+
+    internal suspend fun <T> inSession(
+        dispatcher: CoroutineDispatcher = Dispatchers.IO,
+        block: () -> T
+    ): T? {
+        val epoch = uiEpoch
+        fun valid() = epoch === uiEpoch && !lockRequested.value && isSessionValid()
+        if (!valid()) return null
+        val result = uiWork.withLock {
+            withContext(dispatcher) {
+                vault.withOpenSession { if (valid()) block() else null }
+            }
+        }
+        return if (valid()) result else null
+    }
+
+    internal suspend fun setupVault(password: String): net.wault.security.SetupOutcome? {
+        val epoch = setupEpoch
+        return uiWork.withLock {
+            settingUp = true
+            var created = false
+            var accepted = false
+            try {
+                val outcome = withContext(Dispatchers.Default) {
+                    if (isClosed || epoch !== setupEpoch || !isAppInForeground.value || vault.isInitialized()) null
+                    else vault.setup(password).also { created = true }
+                }
+                accepted = !isClosed && epoch === setupEpoch && isAppInForeground.value && vault.isUnlocked()
+                if (accepted) outcome else null
+            } finally {
+                if (created && !accepted) vault.lock()
+                settingUp = false
+            }
+        }
+    }
+
+    private fun syncPermitted() = !isClosed && !lockRequested.value && !credentialsPending &&
+        vault.isUnlocked() && secrets.isSyncEnabled()
 
     val sync = SyncService(
         transports = transports,
@@ -113,7 +164,7 @@ class AppContainer(
         vault = vault,
         rotation = rotation,
         scope = appScope,
-        isEnabled = { !unlockAttempt.pending && secrets.isSyncEnabled() && vault.isUnlocked() },
+        isEnabled = ::syncPermitted,
         clock = clock
     )
 
@@ -152,14 +203,17 @@ class AppContainer(
     }
 
     fun lockNow() {
+        uiEpoch = Any()
+        setupEpoch = Any()
         unlockAttempt.invalidate()
         clearDeadline()
-        runCatching { vault.lock() }
         lockRequested.value = true
+        runCatching { vault.lock() }
     }
 
     fun onEnterBackground() {
         isAppInForeground.value = false
+        setupEpoch = Any()
         unlockAttempt.invalidate()
         if (!vault.isUnlocked()) return
 
@@ -187,7 +241,7 @@ class AppContainer(
     }
 
     fun isSessionValid(): Boolean {
-        if (isClosed || unlockAttempt.pending) return false
+        if (isClosed || credentialsPending) return false
         if (!runCatching { vault.isUnlocked() }.getOrDefault(false)) return false
         if (LockPolicy.isExpired(clock(), sessionDeadline)) {
             lockNow()
@@ -238,15 +292,30 @@ class AppContainer(
     var isClosed = false
         private set
 
-    suspend fun onUnlocked() {
-        runCatching { rotation.resumeIfPending() }
-        devices.load()
-        folders.load()
-        items.load()
-        if (transports.all().isEmpty()) {
-            buildTransports(deviceId(), transportSettings).forEach { transports.register(it) }
+    internal suspend fun biometricEnabled(): Boolean = uiWork.withLock {
+        withContext(Dispatchers.IO) {
+            !isClosed && secrets.isBiometricEnabled() && net.wault.security.hasBiometricSecret()
         }
-        if (secrets.isSyncEnabled()) {
+    }
+
+    internal suspend fun invalidateBiometric() = uiWork.withLock {
+        withContext(Dispatchers.IO) {
+            if (!isClosed) secrets.setBiometricEnabled(false)
+        }
+    }
+
+    suspend fun onUnlocked() {
+        val syncEnabled = inSession {
+            runCatching { rotation.resumeIfPending() }
+            devices.load()
+            folders.load()
+            items.load()
+            if (transports.all().isEmpty()) {
+                transports.registerAll(buildTransports(deviceId(), transportSettings))
+            }
+            secrets.isSyncEnabled()
+        }
+        if (syncEnabled == true) {
             runCatching { sync.start() }
         }
     }
@@ -295,10 +364,18 @@ class AppContainer(
     }
 
     suspend fun revokeDevice(deviceId: String): net.wault.security.RotationReport? {
-        devices.revoke(deviceId)
-        runCatching { sessions.forget(deviceId) }
-        val report = runCatching { rotation.rotate() }.getOrNull()
-        items.load()
+        val report = withContext(Dispatchers.IO) {
+            uiWork.withLock {
+                if (!isSessionValid() || lockRequested.value) return@withLock null
+                devices.revoke(deviceId)
+                runCatching { sessions.forget(deviceId) }
+                vault.withOpenSession {
+                    val result = runCatching { rotation.rotate() }.getOrNull()
+                    items.load()
+                    result
+                }
+            }
+        }
         if (report != null && report.succeeded) {
             runCatching { sync.syncNow() }
         }
@@ -307,8 +384,16 @@ class AppContainer(
 
     suspend fun wipeAllData() {
         isClosed = true
+        uiEpoch = Any()
+        setupEpoch = Any()
         unlockAttempt.invalidate()
-        quiesce()
+        withContext(NonCancellable + Dispatchers.IO) {
+            quiesce()
+            wipeStorage()
+        }
+    }
+
+    private fun wipeStorage() {
         runCatching {
             db.waultDbQueries.transaction {
                 db.waultDbQueries.wipeItems()
@@ -330,6 +415,8 @@ class AppContainer(
     suspend fun close() {
         if (isClosed) return
         isClosed = true
+        uiEpoch = Any()
+        setupEpoch = Any()
         unlockAttempt.invalidate()
         quiesce()
         runCatching { vault.lock() }
@@ -337,6 +424,7 @@ class AppContainer(
     }
 
     private suspend fun quiesce() {
+        uiWork.withLock { Unit }
         runCatching { sync.stop() }
         val job = appScope.coroutineContext[Job]
         job?.cancel()

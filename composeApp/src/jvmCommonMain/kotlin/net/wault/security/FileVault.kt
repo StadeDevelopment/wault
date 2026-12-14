@@ -97,6 +97,10 @@ class FileVault(
 
     override fun isUnlocked(): Boolean = dek != null
 
+    override fun <T> withOpenSession(block: () -> T): T? = synchronized(lock) {
+        if (isUnlocked()) block() else null
+    }
+
     override fun metaPath(): String = metaFile.absolutePath
 
     override fun databasePath(): String = dbFile.absolutePath

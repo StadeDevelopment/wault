@@ -3,6 +3,7 @@ package net.wault.security
 interface Vault {
     fun isInitialized(): Boolean
     fun isUnlocked(): Boolean
+    fun <T> withOpenSession(block: () -> T): T?
     fun setup(masterPassword: String): SetupOutcome
     fun unlock(masterPassword: String): UnlockOutcome
     fun unlockWithRecoveryKey(recoveryKey: String): UnlockOutcome

@@ -74,7 +74,7 @@ class SyncService(
     var pairingAcceptor: (suspend (Connection) -> Unit)? = null
 
     suspend fun start() = lifecycle.withLock {
-        if (running) return@withLock
+        if (running || transports.all().isEmpty()) return@withLock
         val enabled = withContext(Dispatchers.IO) {
             transports.all().filter { settings.get(it.type).enabled }
         }

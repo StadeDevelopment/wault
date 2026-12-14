@@ -9,6 +9,9 @@ import net.wault.db.WaultDb
 import net.wault.security.AutoLock
 import net.wault.security.FileVault
 import net.wault.security.UnlockOutcome
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.Executors
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.AfterTest
@@ -44,6 +47,35 @@ class AutoLockTest {
                 JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { WaultDb.Schema.create(it) }
         }
         return AppContainer(factory, vault, clock = { now.get() }).also { opened.add(it) }
+    }
+
+    @Test
+    fun sessionWorkRunsOnWorkerAndRejectsLockedAndClosedContainers() = runBlocking {
+        val container = newContainer()
+        val caller = Thread.currentThread()
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { worker ->
+            val ran = container.inSession(worker) {
+                check(caller !== Thread.currentThread())
+                container.secrets.setSyncEnabled(false)
+                true
+            }
+            assertTrue(ran == true)
+            assertTrue(caller === Thread.currentThread())
+            assertFalse(container.secrets.isSyncEnabled())
+            container.lockNow()
+            assertTrue(container.inSession<Unit>(worker) { error("locked write") } == null)
+            container.close()
+            assertTrue(container.inSession<Unit>(worker) { error("closed write") } == null)
+        }
+    }
+
+    @Test
+    fun setupCannotReplaceAnExistingVault() = runBlocking {
+        val container = newContainer()
+        val original = container.vault.vaultId()
+        assertTrue(container.setupVault("synthetic replacement") == null)
+        assertTrue(original == container.vault.vaultId())
+        container.close()
     }
 
     private fun advanceSeconds(seconds: Long) {

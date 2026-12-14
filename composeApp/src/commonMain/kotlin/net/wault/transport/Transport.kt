@@ -3,6 +3,7 @@ package net.wault.transport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 enum class TransportType { TOR, LAN }
 
@@ -63,8 +64,11 @@ abstract class BaseTransport(override val type: TransportType, displayName: Stri
 }
 
 class ConnectionRegistry {
-    private val plugins = mutableMapOf<TransportType, TransportPlugin>()
-    fun register(plugin: TransportPlugin) { plugins[plugin.type] = plugin }
-    fun get(type: TransportType): TransportPlugin? = plugins[type]
-    fun all(): List<TransportPlugin> = plugins.values.toList()
+    private val plugins = MutableStateFlow<Map<TransportType, TransportPlugin>>(emptyMap())
+    fun register(plugin: TransportPlugin) = registerAll(listOf(plugin))
+    internal fun registerAll(entries: List<TransportPlugin>) {
+        plugins.update { it + entries.associateBy { plugin -> plugin.type } }
+    }
+    fun get(type: TransportType): TransportPlugin? = plugins.value[type]
+    fun all(): List<TransportPlugin> = plugins.value.values.toList()
 }
