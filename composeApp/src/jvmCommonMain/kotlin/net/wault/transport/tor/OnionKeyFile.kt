@@ -195,3 +195,6 @@ internal class OnionKeyFile(
         val KEY = Regex("ED25519-V3:[A-Za-z0-9+/]+={0,2}")
     }
 }
+
+fun destroyOnionIdentity(appRoot: java.io.File) {
+}
