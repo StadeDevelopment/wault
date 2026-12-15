@@ -69,12 +69,14 @@ class PairingProtocol(
     suspend fun host(
         connection: Connection,
         myOffer: PairingOffer,
+        admit: suspend () -> Boolean = { true },
         confirm: suspend (String) -> Boolean
     ): PairingOutcome {
         val metadata = receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut
         val peer = pairing.decodeMetadata(metadata)
             ?: return PairingOutcome.Failed("Update both devices to Wault pairing v2")
         if (!eligible(myOffer, peer)) return PairingOutcome.Failed("This device cannot be paired")
+        if (!admit()) return PairingOutcome.Failed("This pairing offer is no longer available")
         val exchange = pairing.hybrid(devices.localDevice(), myOffer, peer, HybridRole.Host, connection.handshakeLinkBinding())
         try {
             val remote = HybridPairingWire.decodeOffer(receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut)

@@ -97,24 +97,27 @@ class PairingController(
         withPairingLock(lock) {
             if (active !== attempt) return@withPairingLock
             sync.pairingAcceptor = accept@{ connection ->
-                val claimed = withPairingLock(lock) {
-                    if (active !== attempt || sync.pairingAcceptor == null) false
-                    else {
-                        sync.pairingAcceptor = null
-                        _state.value = PairingState.Connecting
-                        true
+                if (withPairingLock(lock) { active !== attempt || sync.pairingAcceptor == null }) return@accept
+                var claimed = false
+                val claim: suspend () -> Boolean = {
+                    withPairingLock(lock) {
+                        if (active === attempt && sync.pairingAcceptor != null) {
+                            sync.pairingAcceptor = null
+                            _state.value = PairingState.Connecting
+                            claimed = true
+                        }
+                        claimed
                     }
                 }
-                if (!claimed) return@accept
                 val outcome = try {
-                    protocol.host(connection, offer) { sas -> awaitConfirmation(attempt, sas) }
+                    protocol.host(connection, offer, claim) { sas -> awaitConfirmation(attempt, sas) }
                 } catch (cancelled: CancellationException) {
-                    finish(attempt, PairingState.Idle)
+                    if (claimed) finish(attempt, PairingState.Idle)
                     throw cancelled
                 } catch (_: Exception) {
                     PairingOutcome.Failed("Wault v2 pairing failed")
                 }
-                applyOutcome(attempt, outcome)
+                if (claimed) applyOutcome(attempt, outcome)
             }
             _state.value = PairingState.Showing(payload)
         }
