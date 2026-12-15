@@ -125,6 +125,7 @@ abstract class AppStrings {
     abstract val settingsAbout: String
     abstract val settingsWipeVault: String
     abstract val settingsWipeVaultBody: String
+    abstract val settingsWipeIdentityFailed: String
     abstract val lockNow: String
 
     abstract val autoLockImmediate: String

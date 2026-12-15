@@ -60,6 +60,25 @@ internal class OnionKeyFile(
         }
     }
 
+    fun destroy() = locked {
+        val attributes = try {
+            Files.readAttributes(file, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        } catch (_: NoSuchFileException) {
+            return@locked
+        }
+        check(attributes.isRegularFile && !attributes.isSymbolicLink) { "Tor onion key cannot be removed safely" }
+        FileChannel.open(file, WRITE, NOFOLLOW_LINKS).use { channel ->
+            val zeros = ByteBuffer.allocate(attributes.size().toInt())
+            while (zeros.hasRemaining()) channel.write(zeros)
+            channel.force(true)
+        }
+        Files.delete(file)
+        if (Files.getFileAttributeView(file.parent, PosixFileAttributeView::class.java) != null) {
+            FileChannel.open(file.parent, READ).use { it.force(true) }
+        }
+        check(!Files.exists(file, NOFOLLOW_LINKS)) { "Tor onion key is still present after the wipe" }
+    }
+
     private fun readRecord(): ByteArray? {
         val attributes = try {
             Files.readAttributes(file, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
@@ -197,4 +216,5 @@ internal class OnionKeyFile(
 }
 
 fun destroyOnionIdentity(appRoot: java.io.File) {
+    OnionKeyFile(java.io.File(appRoot, "tor/onion.key").toPath()).destroy()
 }

@@ -481,6 +481,7 @@ private fun DataSection(container: AppContainer, onWiped: () -> Unit) {
     var importMessage by remember { mutableStateOf<String?>(null) }
     var importBusy by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
+    var identityWipeFailed by remember { mutableStateOf(false) }
 
     SettingsGroup {
         row {
@@ -574,6 +575,24 @@ private fun DataSection(container: AppContainer, onWiped: () -> Unit) {
         )
     }
 
+    if (identityWipeFailed) {
+        AlertDialog(
+            onDismissRequest = {
+                identityWipeFailed = false
+                onWiped()
+            },
+            icon = { Icon(Icons.Default.Warning, contentDescription = null) },
+            title = { Text(strings.settingsWipeVault) },
+            text = { Text(strings.settingsWipeIdentityFailed) },
+            confirmButton = {
+                TextButton(onClick = {
+                    identityWipeFailed = false
+                    onWiped()
+                }) { Text(strings.close) }
+            }
+        )
+    }
+
     if (confirmWipe) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
@@ -584,8 +603,7 @@ private fun DataSection(container: AppContainer, onWiped: () -> Unit) {
                 TextButton(onClick = {
                     confirmWipe = false
                     scope.launch {
-                        container.wipeAllData()
-                        onWiped()
+                        if (container.wipeAllData()) onWiped() else identityWipeFailed = true
                     }
                 }) {
                     Text(strings.delete, color = MaterialTheme.colorScheme.error)

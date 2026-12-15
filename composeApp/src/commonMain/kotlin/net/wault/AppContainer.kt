@@ -382,18 +382,18 @@ class AppContainer(
         return report
     }
 
-    suspend fun wipeAllData() {
+    suspend fun wipeAllData(): Boolean {
         isClosed = true
         uiEpoch = Any()
         setupEpoch = Any()
         unlockAttempt.invalidate()
-        withContext(NonCancellable + Dispatchers.IO) {
+        return withContext(NonCancellable + Dispatchers.IO) {
             quiesce()
             wipeStorage()
         }
     }
 
-    private fun wipeStorage() {
+    private fun wipeStorage(): Boolean {
         runCatching {
             db.waultDbQueries.transaction {
                 db.waultDbQueries.wipeItems()
@@ -409,7 +409,9 @@ class AppContainer(
         }
         runCatching { driver.close() }
         runCatching { net.wault.security.clearBiometricUnlock() }
+        val identityDestroyed = runCatching { net.wault.transport.destroyTransportIdentity() }.isSuccess
         runCatching { vault.wipe() }
+        return identityDestroyed
     }
 
     suspend fun close() {

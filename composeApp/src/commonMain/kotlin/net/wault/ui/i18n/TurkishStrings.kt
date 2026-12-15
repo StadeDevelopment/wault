@@ -132,6 +132,8 @@ object TurkishStrings : AppStrings() {
     override val settingsWipeVault = "Bu kasayı sil"
     override val settingsWipeVaultBody =
         "Bu cihazdaki her kayıt yok edilir. Eşleşmiş cihazlar kendi kopyalarını korur."
+    override val settingsWipeIdentityFailed =
+        "Kasa silindi ancak bu cihazın ağ adresi kaldırılamadı. Tamamen kaldırmak için uygulamayı yeniden yükleyin."
     override val lockNow = "Şimdi kilitle"
 
     override val autoLockImmediate = "Hemen"

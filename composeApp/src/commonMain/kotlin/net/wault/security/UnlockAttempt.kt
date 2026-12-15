@@ -21,7 +21,7 @@ internal class UnlockAttempt(private val dispatcher: CoroutineDispatcher = Dispa
         allowed: () -> Boolean,
         unlock: () -> UnlockOutcome,
         relock: () -> Unit,
-        wipe: suspend () -> Unit
+        wipe: suspend () -> Any?
     ): UnlockOutcome? {
         if (!mutex.tryLock()) return null
         val token = epoch

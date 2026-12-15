@@ -132,6 +132,8 @@ object EnglishStrings : AppStrings() {
     override val settingsWipeVault = "Wipe this vault"
     override val settingsWipeVaultBody =
         "Every item on this device is destroyed. Paired devices keep their own copy."
+    override val settingsWipeIdentityFailed =
+        "The vault was wiped, but this device's network address could not be removed. Reinstall the app to remove it completely."
     override val lockNow = "Lock now"
 
     override val autoLockImmediate = "Immediately"
