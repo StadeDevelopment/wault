@@ -199,10 +199,12 @@ android {
                 "proguard-rules.pro"
             )
             val ksPath = localProps.getProperty("keystore.path")
-            signingConfig = if (ksPath != null) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            val unsignedRelease = providers.gradleProperty("wault.unsignedRelease")
+                .orNull?.equals("true", ignoreCase = true) == true
+            signingConfig = when {
+                ksPath != null -> signingConfigs.getByName("release")
+                unsignedRelease -> null
+                else -> signingConfigs.getByName("debug")
             }
         }
         debug {
@@ -360,6 +362,38 @@ tasks.matching { it.name == "desktopProcessResources" || it.name == "jvmProcessR
 }
 
 data class AndroidTorAbi(val bundleTriple: String, val abi: String, val shaProp: String)
+
+val releaseKeystoreConfigured: Boolean = Properties().also { props ->
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { props.load(it) }
+}.getProperty("keystore.path") != null
+
+val allowDebugSignedRelease: Boolean = providers
+    .gradleProperty("wault.allowDebugSignedRelease")
+    .orNull?.equals("true", ignoreCase = true) == true
+
+val unsignedReleaseRequested: Boolean = providers
+    .gradleProperty("wault.unsignedRelease")
+    .orNull?.equals("true", ignoreCase = true) == true
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        if (unsignedReleaseRequested && (releaseKeystoreConfigured || allowDebugSignedRelease)) {
+            throw GradleException(
+                "An unsigned release build cannot also use a release keystore or the debug " +
+                    "certificate. Remove keystore.path or -Pwault.allowDebugSignedRelease."
+            )
+        }
+        if (!releaseKeystoreConfigured && !allowDebugSignedRelease && !unsignedReleaseRequested) {
+            throw GradleException(
+                "No release keystore configured, so this build would be signed with the debug " +
+                    "certificate. Set keystore.path in local.properties, pass " +
+                    "-Pwault.unsignedRelease=true for an unsigned build to sign separately, or pass " +
+                    "-Pwault.allowDebugSignedRelease=true for a throwaway build."
+            )
+        }
+    }
+}
 
 val androidTorAbis = listOf(
     AndroidTorAbi("android-aarch64", "arm64-v8a", "tor.sha256.android.aarch64"),
