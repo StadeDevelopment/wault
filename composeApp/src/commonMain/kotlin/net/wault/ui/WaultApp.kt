@@ -79,7 +79,8 @@ enum class SettingsSection {
     Sync,
     Data,
     Language,
-    About
+    About,
+    OpenSourceLicenses
 }
 
 sealed interface Screen {
@@ -293,6 +294,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
                             section = current.section,
                             onBack = { nav.back() },
                             onOpenDevices = { nav.push(Screen.Devices) },
+                            onOpenSection = { section -> nav.push(Screen.SettingsDetail(section)) },
                             onWiped = {
                                 unlocked = false
                                 container.onUnlockedByUser()

@@ -86,6 +86,7 @@ fun SettingsDetailScreen(
     section: SettingsSection,
     onBack: () -> Unit,
     onOpenDevices: () -> Unit,
+    onOpenSection: (SettingsSection) -> Unit,
     onWiped: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -98,6 +99,7 @@ fun SettingsDetailScreen(
         SettingsSection.Data -> strings.settingsDataSection
         SettingsSection.Language -> strings.settingsLanguage
         SettingsSection.About -> strings.settingsAbout
+        SettingsSection.OpenSourceLicenses -> strings.openSourceLicenses
     }
 
     Column(
@@ -115,7 +117,8 @@ fun SettingsDetailScreen(
             SettingsSection.Sync -> SyncSection(container, onOpenDevices)
             SettingsSection.Data -> DataSection(container, onWiped)
             SettingsSection.Language -> LanguageSection()
-            SettingsSection.About -> AboutSection()
+            SettingsSection.About -> AboutSection(onOpenLicenses = { onOpenSection(SettingsSection.OpenSourceLicenses) })
+            SettingsSection.OpenSourceLicenses -> OpenSourceLicensesSection()
         }
     }
 }
@@ -670,7 +673,7 @@ private fun LanguageSection() {
 }
 
 @Composable
-private fun AboutSection() {
+private fun AboutSection(onOpenLicenses: () -> Unit) {
     val strings = LocalStrings.current
 
     SettingsGroup {
@@ -690,6 +693,13 @@ private fun AboutSection() {
             SettingsRow(
                 title = strings.aboutPrivacy,
                 subtitle = strings.aboutPrivacyBody
+            )
+        }
+        row {
+            SettingsRow(
+                title = strings.openSourceLicenses,
+                subtitle = strings.openSourceLicensesSubtitle,
+                onClick = onOpenLicenses
             )
         }
     }

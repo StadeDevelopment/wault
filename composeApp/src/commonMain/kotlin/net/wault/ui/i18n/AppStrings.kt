@@ -186,6 +186,14 @@ abstract class AppStrings {
     abstract val settingsRemoveDuress: String
     abstract val settingsLanguageBody: String
     abstract val settingsAboutBody: String
+    abstract val openSourceLicenses: String
+    abstract val openSourceLicensesSubtitle: String
+    abstract val openSourceLicensesIntro: String
+    abstract val openSourceLicensesUnavailable: String
+    abstract val openSourceLicensesSource: String
+    abstract val openSourceLicensesText: String
+    abstract val openSourceLicensesExpanded: String
+    abstract val openSourceLicensesCollapsed: String
     abstract val settingsSyncEnabled: String
     abstract val settingsSyncEnabledBody: String
     abstract val currentPasswordLabel: String
