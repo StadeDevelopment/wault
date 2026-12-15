@@ -73,7 +73,7 @@ fun DevicesScreen(
                 actions = {
                     if (devices.isNotEmpty()) {
                         TextButton(onClick = {
-                            scope.launch { runCatching { container.sync.syncNow() } }
+                            scope.launch { runCatching { container.sync.reconnectNearby() } }
                         }) {
                             Text(strings.syncRetryNow)
                         }

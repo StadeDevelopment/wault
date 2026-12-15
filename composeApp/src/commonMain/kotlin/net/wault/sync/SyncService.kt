@@ -1,5 +1,6 @@
 package net.wault.sync
 
+import net.wault.transport.AnnouncingTransport
 import net.wault.transport.LinkNegotiationFailed
 import net.wault.crypto.zero
 import net.wault.crypto.platformCrypto
@@ -31,7 +32,7 @@ private const val LEGACY_SYNC_PREFIX = "WAULT/1 "
 private const val HANDSHAKE_TIMEOUT_MS = 20_000L
 private const val EXCHANGE_TIMEOUT_MS = 60_000L
 private const val SYNC_INTERVAL_MS = 120_000L
-const val REDISCOVERY_ANNOUNCEMENT_WINDOW_MS = 1L
+const val REDISCOVERY_ANNOUNCEMENT_WINDOW_MS = 5L * 60L * 1000L
 
 class SyncService(
     private val transports: ConnectionRegistry,
@@ -108,7 +109,15 @@ class SyncService(
         }
     }
 
-    suspend fun reconnectNearby() = syncNow()
+    suspend fun reconnectNearby() {
+        val announce = withContext(Dispatchers.IO) { isEnabled() && settings.get(TransportType.LAN).enabled }
+        if (announce) {
+            transports.all().filterIsInstance<AnnouncingTransport>().forEach { transport ->
+                runCatching { transport.openAnnouncementWindow(REDISCOVERY_ANNOUNCEMENT_WINDOW_MS) }
+            }
+        }
+        syncNow()
+    }
 
     suspend fun syncNow() = withContext(Dispatchers.IO) {
         if (!isEnabled()) return@withContext
