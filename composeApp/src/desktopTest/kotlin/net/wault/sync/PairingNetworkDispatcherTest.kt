@@ -16,6 +16,8 @@ import kotlin.test.assertTrue
 
 class PairingNetworkDispatcherTest {
 
+    private fun threadName(): String = Thread.currentThread().name.substringBefore(" @coroutine#")
+
     private fun namedSingleThread(name: String) =
         Executors.newSingleThreadExecutor { runnable -> Thread(runnable, name) }.asCoroutineDispatcher()
 
@@ -24,8 +26,8 @@ class PairingNetworkDispatcherTest {
         namedSingleThread("synthetic-ui").use { ui ->
             namedSingleThread("synthetic-network").use { network ->
                 val threads = withContext(ui) {
-                    val caller = Thread.currentThread().name
-                    val worker = runOnNetworkDispatcher(network) { Thread.currentThread().name }
+                    val caller = threadName()
+                    val worker = runOnNetworkDispatcher(network) { threadName() }
                     caller to worker
                 }
                 assertEquals("synthetic-ui", threads.first)
