@@ -75,6 +75,7 @@ class AnnouncementWindow(private val continuous: Boolean = false, private val el
     }
 
     fun isOpen(): Boolean = synchronized(this) {
+        if (continuous) return true
         val until = openUntil ?: return false
         if (elapsedMillis() < until) return true
         openUntil = null

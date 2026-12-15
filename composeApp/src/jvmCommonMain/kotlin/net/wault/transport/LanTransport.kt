@@ -41,7 +41,8 @@ private const val ANNOUNCEMENT_POLL_MS = 500L
 class LanTransport(
     private val nodeId: String,
     private val tcpPort: Int = LAN_DEFAULT_PORT,
-    private val discoveryPort: Int = LAN_DEFAULT_DISCOVERY_PORT
+    private val discoveryPort: Int = LAN_DEFAULT_DISCOVERY_PORT,
+    announceContinuously: Boolean = true
 ) : BaseTransport(TransportType.LAN, "Local network"), DiscoverableTransport, AnnouncingTransport {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + backgroundFailures)
@@ -50,7 +51,7 @@ class LanTransport(
 
     @Volatile
     private var actualPort: Int = tcpPort
-    private val announcements = AnnouncementWindow { System.nanoTime() / 1_000_000L }
+    private val announcements = AnnouncementWindow(announceContinuously) { System.nanoTime() / 1_000_000L }
     private val discovery = DiscoveryService(nodeId, discoveryPort, tcpPort, announcements)
 
     override fun openAnnouncementWindow(durationMillis: Long) = announcements.open(durationMillis)

@@ -19,7 +19,7 @@ actual fun platformTransports(
         onionKeyProtection = AndroidOnionKeyProtection()
     )
     return listOf(
-        LanTransport(nodeId = nodeId),
+        LanTransport(nodeId = nodeId, announceContinuously = false),
         TorTransport(
             configProvider = { settings.get(TransportType.TOR).config },
             embedded = embedded
