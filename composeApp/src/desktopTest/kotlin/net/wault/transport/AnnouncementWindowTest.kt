@@ -33,6 +33,14 @@ class AnnouncementWindowTest {
     }
 
     @Test
+    fun aContinuousWindowKeepsAnnouncingWithoutPairing() {
+        val continuous = AnnouncementWindow(continuous = true) { now }
+        assertTrue(continuous.isOpen())
+        now += 3_600_000
+        assertTrue(continuous.isOpen())
+    }
+
+    @Test
     fun anInvalidDurationNeverOpensTheWindow() {
         window.open(durationMillis = 0)
         assertFalse(window.isOpen())

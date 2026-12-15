@@ -63,7 +63,7 @@ interface AnnouncingTransport {
     fun closeAnnouncementWindow()
 }
 
-class AnnouncementWindow(private val elapsedMillis: () -> Long) {
+class AnnouncementWindow(private val continuous: Boolean = false, private val elapsedMillis: () -> Long) {
     private var openUntil: Long? = null
 
     fun open(durationMillis: Long) = synchronized(this) {
