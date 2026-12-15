@@ -86,4 +86,25 @@ class PairingAnnouncementTest {
         host.service.dialForPairing("lan://192.0.2.1:7901")
         assertEquals(1, lan.connects)
     }
+
+    @Test
+    fun retryingNearbyDevicesAnnouncesForABoundedTimeWithoutRepairing() = hostScenario { host, lan, _ ->
+        host.service.reconnectNearby()
+        assertEquals(listOf<Long?>(REDISCOVERY_ANNOUNCEMENT_WINDOW_MS), lan.windows)
+        assertTrue(REDISCOVERY_ANNOUNCEMENT_WINDOW_MS > 2 * 60_000L)
+        assertTrue(REDISCOVERY_ANNOUNCEMENT_WINDOW_MS <= 10 * 60_000L)
+    }
+
+    @Test
+    fun retryingWithTheLocalNetworkOffDoesNotAnnounce() = hostScenario { host, lan, _ ->
+        host.service.setTransportEnabled(TransportType.LAN, false)
+        host.service.reconnectNearby()
+        assertTrue(lan.windows.isEmpty())
+    }
+
+    @Test
+    fun periodicSyncNeverAnnounces() = hostScenario { host, lan, _ ->
+        host.service.syncNow()
+        assertTrue(lan.windows.isEmpty())
+    }
 }

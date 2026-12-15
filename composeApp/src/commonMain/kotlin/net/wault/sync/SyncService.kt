@@ -31,6 +31,7 @@ private const val LEGACY_SYNC_PREFIX = "WAULT/1 "
 private const val HANDSHAKE_TIMEOUT_MS = 20_000L
 private const val EXCHANGE_TIMEOUT_MS = 60_000L
 private const val SYNC_INTERVAL_MS = 120_000L
+const val REDISCOVERY_ANNOUNCEMENT_WINDOW_MS = 1L
 
 class SyncService(
     private val transports: ConnectionRegistry,
@@ -106,6 +107,8 @@ class SyncService(
             transports.all().forEach { runCatching { it.stop() } }
         }
     }
+
+    suspend fun reconnectNearby() = syncNow()
 
     suspend fun syncNow() = withContext(Dispatchers.IO) {
         if (!isEnabled()) return@withContext
