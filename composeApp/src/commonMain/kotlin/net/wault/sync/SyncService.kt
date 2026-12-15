@@ -88,6 +88,18 @@ class SyncService(
         Unit
     }
 
+    suspend fun setTransportEnabled(type: TransportType, enabled: Boolean) = lifecycle.withLock {
+        withContext(Dispatchers.IO) {
+            settings.setEnabled(type, enabled)
+            val plugin = transports.get(type) ?: return@withContext
+            if (!enabled) runCatching { plugin.stop() }
+            else if (running) scope.launch(Dispatchers.IO) { runCatching { plugin.start { connection -> serve(connection) } } }
+        }
+        Unit
+    }
+
+    fun isTransportEnabled(type: TransportType): Boolean = settings.get(type).enabled
+
     suspend fun stop() = lifecycle.withLock {
         running = false
         withContext(Dispatchers.IO) {

@@ -64,13 +64,22 @@ interface AnnouncingTransport {
 }
 
 class AnnouncementWindow(private val elapsedMillis: () -> Long) {
-    fun open(durationMillis: Long) {
+    private var openUntil: Long? = null
+
+    fun open(durationMillis: Long) = synchronized(this) {
+        openUntil = if (durationMillis > 0) elapsedMillis() + durationMillis else null
     }
 
-    fun close() {
+    fun close() = synchronized(this) {
+        openUntil = null
     }
 
-    fun isOpen(): Boolean = true
+    fun isOpen(): Boolean = synchronized(this) {
+        val until = openUntil ?: return false
+        if (elapsedMillis() < until) return true
+        openUntil = null
+        false
+    }
 }
 
 abstract class BaseTransport(override val type: TransportType, displayName: String) : TransportPlugin {

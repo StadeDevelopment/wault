@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -62,6 +63,7 @@ import net.wault.security.AutoLock
 import net.wault.security.clearBiometricUnlock
 import net.wault.security.isBiometricAvailable
 import net.wault.security.isBiometricEnrolled
+import net.wault.transport.TransportType
 import net.wault.ui.SettingsSection
 import net.wault.ui.ThemeMode
 import net.wault.ui.UiSettings
@@ -434,8 +436,10 @@ private fun SyncSection(container: AppContainer, onOpenDevices: () -> Unit) {
     val scope = rememberCoroutineScope()
     var syncEnabled by remember { mutableStateOf(false) }
     var syncReady by remember { mutableStateOf(false) }
+    var lanEnabled by remember { mutableStateOf(true) }
     LaunchedEffect(container) {
         syncEnabled = container.inSession { container.secrets.isSyncEnabled() } ?: return@LaunchedEffect
+        lanEnabled = container.inSession { container.sync.isTransportEnabled(TransportType.LAN) } ?: return@LaunchedEffect
         syncReady = true
     }
 
@@ -454,6 +458,27 @@ private fun SyncSection(container: AppContainer, onOpenDevices: () -> Unit) {
                             container.inSession { container.secrets.setSyncEnabled(enabled) } ?: return@launch
                             syncEnabled = enabled
                             if (enabled) runCatching { container.sync.start() } else runCatching { container.sync.stop() }
+                        } finally {
+                            syncReady = true
+                        }
+                    }
+                }
+            )
+        }
+        row {
+            SettingsSwitchRow(
+                title = strings.settingsLocalNetwork,
+                subtitle = strings.settingsLocalNetworkBody,
+                icon = Icons.Default.Wifi,
+                checked = lanEnabled,
+                enabled = syncReady,
+                onCheckedChange = { enabled ->
+                    scope.launch {
+                        syncReady = false
+                        try {
+                            container.inSession { true } ?: return@launch
+                            container.sync.setTransportEnabled(TransportType.LAN, enabled)
+                            lanEnabled = enabled
                         } finally {
                             syncReady = true
                         }

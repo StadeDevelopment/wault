@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 
 import net.wault.device.DeviceManager
 import net.wault.security.Vault
+import net.wault.transport.AnnouncingTransport
 import net.wault.transport.ConnectionRegistry
 import net.wault.transport.TransportType
 import kotlinx.coroutines.CompletableDeferred
@@ -43,8 +44,18 @@ class PairingController(
     private val lock = Any()
     private var active: Any? = null
 
+    private fun announceOnLan(open: Boolean) {
+        transports.all().filterIsInstance<AnnouncingTransport>().forEach { transport ->
+            runCatching {
+                if (open) transport.openAnnouncementWindow(PAIRING_ANNOUNCEMENT_WINDOW_MS)
+                else transport.closeAnnouncementWindow()
+            }
+        }
+    }
+
     private fun begin(): Any = withPairingLock(lock) {
         clear()
+        announceOnLan(true)
         Any().also {
             active = it
             _state.value = PairingState.Connecting
@@ -52,6 +63,7 @@ class PairingController(
     }
 
     private fun clear() {
+        if (active != null) announceOnLan(false)
         active = null
         sync.pairingAcceptor = null
         val pending = confirmation

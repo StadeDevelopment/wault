@@ -36,12 +36,13 @@ private const val DISCOVERY_MAGIC = "WAULT"
 private const val DISCOVERY_GROUP = "239.255.77.33"
 private const val DISCOVERY_TTL_MS = 60_000L
 private const val DISCOVERY_INTERVAL_MS = 15_000L
+private const val ANNOUNCEMENT_POLL_MS = 500L
 
 class LanTransport(
     private val nodeId: String,
     private val tcpPort: Int = LAN_DEFAULT_PORT,
     private val discoveryPort: Int = LAN_DEFAULT_DISCOVERY_PORT
-) : BaseTransport(TransportType.LAN, "Local network"), DiscoverableTransport {
+) : BaseTransport(TransportType.LAN, "Local network"), DiscoverableTransport, AnnouncingTransport {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + backgroundFailures)
     private val selector = SelectorManager(Dispatchers.IO)
@@ -49,7 +50,12 @@ class LanTransport(
 
     @Volatile
     private var actualPort: Int = tcpPort
-    private val discovery = DiscoveryService(nodeId, discoveryPort, tcpPort)
+    private val announcements = AnnouncementWindow { System.nanoTime() / 1_000_000L }
+    private val discovery = DiscoveryService(nodeId, discoveryPort, tcpPort, announcements)
+
+    override fun openAnnouncementWindow(durationMillis: Long) = announcements.open(durationMillis)
+
+    override fun closeAnnouncementWindow() = announcements.close()
     private val mutex = Mutex()
 
     override suspend fun start(handler: suspend (Connection) -> Unit) = mutex.withLock {
@@ -88,6 +94,7 @@ class LanTransport(
     }
 
     override suspend fun stop() = mutex.withLock {
+        announcements.close()
         runCatching { server?.close() }
         server = null
         discovery.stop()
@@ -211,7 +218,8 @@ internal class TcpConnection : Connection {
 private class DiscoveryService(
     private val nodeId: String,
     private val port: Int,
-    private var tcpPort: Int
+    private var tcpPort: Int,
+    private val announcements: AnnouncementWindow
 ) {
     private val peers = mutableMapOf<String, Long>()
     private var rxJob: Job? = null
@@ -297,9 +305,14 @@ private class DiscoveryService(
     private suspend fun broadcastLoop(sock: DatagramSocket) {
         val group = runCatching { InetAddress.getByName(DISCOVERY_GROUP) }.getOrNull()
         while (scope.isActive) {
+            if (!announcements.isOpen()) {
+                delay(ANNOUNCEMENT_POLL_MS)
+                continue
+            }
             val message = "$DISCOVERY_MAGIC|$nodeId|$tcpPort".toByteArray()
             val targets = broadcastAddresses() + listOfNotNull(group)
             for (addr in targets) {
+                if (!announcements.isOpen()) break
                 runCatching { sock.send(DatagramPacket(message, message.size, addr, port)) }
             }
             delay(DISCOVERY_INTERVAL_MS)
