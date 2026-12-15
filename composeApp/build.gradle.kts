@@ -269,6 +269,7 @@ compose.desktop {
                 iconFile.set(project.file("icons/wault.png"))
             }
             macOS {
+                minimumSystemVersion = "11.0"
                 bundleID = "net.wault.app"
                 packageVersion = macAppVersion
                 packageBuildVersion = appVersionCode.toString()
@@ -360,6 +361,28 @@ val downloadTorBinaries by tasks.registering {
 tasks.matching { it.name == "desktopProcessResources" || it.name == "jvmProcessResources" }.configureEach {
     dependsOn(downloadTorBinaries)
 }
+
+val desktopTorPlatformKey: String = run {
+    val osName = System.getProperty("os.name").lowercase(java.util.Locale.ROOT)
+    val archName = System.getProperty("os.arch").lowercase(java.util.Locale.ROOT)
+    val osKey = when {
+        osName.contains("win") -> "windows"
+        osName.contains("mac") || osName.contains("darwin") -> "macos"
+        else -> "linux"
+    }
+    val archKey = if (archName.contains("aarch64") || archName.contains("arm64")) "aarch64" else "x86_64"
+    "$osKey-$archKey"
+}
+
+tasks.withType<org.gradle.language.jvm.tasks.ProcessResources>()
+    .matching { it.name == "desktopProcessResources" || it.name == "jvmProcessResources" }
+    .configureEach {
+        inputs.property("desktopTorPlatformKey", desktopTorPlatformKey)
+        exclude { element ->
+            val segments = element.relativePath.segments
+            segments.size >= 2 && segments[0] == "tor" && segments[1] != desktopTorPlatformKey
+        }
+    }
 
 data class AndroidTorAbi(val bundleTriple: String, val abi: String, val shaProp: String)
 
