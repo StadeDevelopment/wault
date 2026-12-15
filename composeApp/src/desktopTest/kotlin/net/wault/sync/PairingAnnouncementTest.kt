@@ -13,9 +13,16 @@ import kotlin.test.assertTrue
 class PairingAnnouncementTest {
     private class RecordingLan : BaseTransport(TransportType.LAN, "Synthetic LAN"), AnnouncingTransport {
         val windows = mutableListOf<Long?>()
+        var stops = 0
+        var connects = 0
         override suspend fun start(handler: suspend (Connection) -> Unit) = Unit
-        override suspend fun stop() = Unit
-        override suspend fun connect(address: String): Connection? = null
+        override suspend fun stop() {
+            stops++
+        }
+        override suspend fun connect(address: String): Connection? {
+            connects++
+            return null
+        }
         override fun selfAddress() = "pipe://synthetic-lan"
         override fun openAnnouncementWindow(durationMillis: Long) {
             windows += durationMillis
@@ -25,7 +32,9 @@ class PairingAnnouncementTest {
         }
     }
 
-    private fun scenario(test: suspend (RecordingLan, PairingController) -> Unit) = runTest {
+    private fun scenario(test: suspend (RecordingLan, PairingController) -> Unit) = hostScenario { _, lan, controller -> test(lan, controller) }
+
+    private fun hostScenario(test: suspend (SyncNode, RecordingLan, PairingController) -> Unit) = runTest {
         val host = SyncNode("host", backgroundScope, AtomicLong())
         val lan = RecordingLan()
         try {
@@ -35,7 +44,7 @@ class PairingAnnouncementTest {
                 PairingProtocol(host.pairing, host.devices, host.vault),
                 host.pairing, host.devices, host.vault, host.transports, host.service
             )
-            test(lan, controller)
+            test(host, lan, controller)
         } finally {
             host.service.stop()
             host.close()
@@ -61,5 +70,20 @@ class PairingAnnouncementTest {
         controller.join("not a pairing offer", null)
         assertTrue(lan.windows.isNotEmpty())
         assertEquals(null, lan.windows.last())
+    }
+
+    @Test
+    fun turningTheLocalNetworkOffStopsItAndRefusesLanDials() = hostScenario { host, lan, _ ->
+        assertTrue(host.service.isTransportEnabled(TransportType.LAN))
+        host.service.setTransportEnabled(TransportType.LAN, false)
+        assertEquals(1, lan.stops)
+        assertEquals(false, host.service.isTransportEnabled(TransportType.LAN))
+        assertEquals(null, host.service.dialForPairing("lan://192.0.2.1:7901"))
+        assertEquals(0, lan.connects)
+        assertTrue(host.service.isTransportEnabled(TransportType.TOR))
+        host.service.setTransportEnabled(TransportType.LAN, true)
+        assertTrue(host.service.isTransportEnabled(TransportType.LAN))
+        host.service.dialForPairing("lan://192.0.2.1:7901")
+        assertEquals(1, lan.connects)
     }
 }
