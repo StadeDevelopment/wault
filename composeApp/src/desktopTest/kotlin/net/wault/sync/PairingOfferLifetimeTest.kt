@@ -68,24 +68,103 @@ class PairingOfferLifetimeTest {
         assertNull(host.service.pairingAcceptor)
     }
 
-    @Test
-    fun failedOfferIsSingleUse() = scenario { host, controller ->
-        val previous = assertNotNull(controller.currentPayload())
-        val accept = assertNotNull(host.service.pairingAcceptor)
+    private suspend fun TestScope.withGuest(test: suspend (SyncNode) -> Unit) {
+        val guest = SyncNode("guest", backgroundScope, AtomicLong())
+        try {
+            guest.vault.setup("synthetic guest")
+            test(guest)
+        } finally {
+            guest.close()
+        }
+    }
+
+    private fun assertOfferStillOpen(host: SyncNode, controller: PairingController, previous: String) {
+        assertEquals(previous, controller.currentPayload())
+        assertNotNull(host.service.pairingAcceptor)
+        assertTrue(host.devices.peers().isEmpty())
+    }
+
+    private suspend fun knock(accept: suspend (Connection) -> Unit, metadata: ByteArray?) {
         val (left, right) = connectedPipes()
-        right.send(byteArrayOf())
+        if (metadata != null) right.send(metadata)
         accept(left)
-        verifySpent(host, controller, previous, accept, "Update both devices to Wault pairing v2")
     }
 
     @Test
-    fun timeoutConsumesOfferBeforeAnotherConnectionCanClaimIt() = scenario { host, controller ->
+    fun malformedFirstMessageLeavesTheOfferOpen() = scenario { host, controller ->
         val previous = assertNotNull(controller.currentPayload())
         val accept = assertNotNull(host.service.pairingAcceptor)
-        val pending = async { accept(connectedPipes().first) }
-        controller.state.first { it == PairingState.Connecting }
-        assertNull(host.service.pairingAcceptor)
-        pending.await()
+        knock(accept, byteArrayOf())
+        assertOfferStillOpen(host, controller, previous)
+    }
+
+    @Test
+    fun silentConnectionTimesOutWithoutConsumingTheOffer() = scenario { host, controller ->
+        val previous = assertNotNull(controller.currentPayload())
+        val accept = assertNotNull(host.service.pairingAcceptor)
+        knock(accept, null)
+        assertOfferStillOpen(host, controller, previous)
+    }
+
+    @Test
+    fun wrongVaultLeavesTheOfferOpen() = scenario { host, controller ->
+        val previous = assertNotNull(controller.currentPayload())
+        val accept = assertNotNull(host.service.pairingAcceptor)
+        withGuest { guest ->
+            val foreign = guest.pairing.createOffer(assertNotNull(guest.vault.vaultId()), guest.devices.localDevice(), null, null)
+            knock(accept, guest.pairing.encodeMetadata(foreign))
+        }
+        assertOfferStillOpen(host, controller, previous)
+    }
+
+    @Test
+    fun ineligibleDeviceLeavesTheOfferOpen() = scenario { host, controller ->
+        val previous = assertNotNull(controller.currentPayload())
+        val accept = assertNotNull(host.service.pairingAcceptor)
+        val offer = assertNotNull(host.pairing.decodeOffer(previous))
+        withGuest { guest ->
+            val impostor = guest.pairing.createOffer(offer.vaultId, guest.devices.localDevice(), null, null).copy(deviceId = offer.deviceId)
+            knock(accept, guest.pairing.encodeMetadata(impostor))
+        }
+        assertOfferStillOpen(host, controller, previous)
+    }
+
+    @Test
+    fun onlyOneOfTwoEligibleConnectionsClaimsTheOffer() = scenario { host, controller ->
+        val previous = assertNotNull(controller.currentPayload())
+        val accept = assertNotNull(host.service.pairingAcceptor)
+        val offer = assertNotNull(host.pairing.decodeOffer(previous))
+        withGuest { first ->
+            withGuest { second ->
+                val pipes = listOf(first, second).map { guest ->
+                    val (left, right) = connectedPipes()
+                    right.send(guest.pairing.encodeMetadata(guest.pairing.createOffer(offer.vaultId, guest.devices.localDevice(), null, null)))
+                    left
+                }
+                val attempts = pipes.map { pipe -> async { accept(pipe) } }
+                controller.state.first { it == PairingState.Connecting }
+                assertNull(host.service.pairingAcceptor)
+                attempts.forEach { it.await() }
+                assertEquals("the other device stopped responding", assertIs<PairingState.Error>(controller.state.value).reason)
+                assertNull(controller.currentPayload())
+                assertTrue(host.devices.peers().isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun claimedTimeoutConsumesTheOffer() = scenario { host, controller ->
+        val previous = assertNotNull(controller.currentPayload())
+        val accept = assertNotNull(host.service.pairingAcceptor)
+        val offer = assertNotNull(host.pairing.decodeOffer(previous))
+        withGuest { guest ->
+            val pending = async {
+                knock(accept, guest.pairing.encodeMetadata(guest.pairing.createOffer(offer.vaultId, guest.devices.localDevice(), null, null)))
+            }
+            controller.state.first { it == PairingState.Connecting }
+            assertNull(host.service.pairingAcceptor)
+            pending.await()
+        }
         verifySpent(host, controller, previous, accept, "the other device stopped responding")
     }
 
@@ -129,13 +208,32 @@ class PairingOfferLifetimeTest {
     @Test
     fun lateTimeoutCannotInvalidateReplacement() = scenario { host, controller ->
         val accept = assertNotNull(host.service.pairingAcceptor)
-        val old = async { accept(connectedPipes().first) }
-        controller.state.first { it == PairingState.Connecting }
+        val offer = assertNotNull(host.pairing.decodeOffer(assertNotNull(controller.currentPayload())))
+        withGuest { guest ->
+            val old = async {
+                knock(accept, guest.pairing.encodeMetadata(guest.pairing.createOffer(offer.vaultId, guest.devices.localDevice(), null, null)))
+            }
+            controller.state.first { it == PairingState.Connecting }
+            controller.cancel()
+            controller.startHosting()
+            val current = assertNotNull(controller.currentPayload())
+            old.await()
+            assertTrue(current == controller.currentPayload())
+            assertNotNull(host.service.pairingAcceptor)
+        }
+    }
+
+    @Test
+    fun aConnectionAdmittedAfterCancelCannotClaimTheReplacement() = scenario { host, controller ->
+        val accept = assertNotNull(host.service.pairingAcceptor)
+        val offer = assertNotNull(host.pairing.decodeOffer(assertNotNull(controller.currentPayload())))
         controller.cancel()
         controller.startHosting()
         val current = assertNotNull(controller.currentPayload())
-        old.await()
-        assertTrue(current == controller.currentPayload())
+        withGuest { guest ->
+            knock(accept, guest.pairing.encodeMetadata(guest.pairing.createOffer(offer.vaultId, guest.devices.localDevice(), null, null)))
+        }
+        assertEquals(current, controller.currentPayload())
         assertNotNull(host.service.pairingAcceptor)
     }
 }
