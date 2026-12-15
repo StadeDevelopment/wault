@@ -58,6 +58,21 @@ interface DiscoverableTransport {
     fun discoveredPeers(): List<String>
 }
 
+interface AnnouncingTransport {
+    fun openAnnouncementWindow(durationMillis: Long)
+    fun closeAnnouncementWindow()
+}
+
+class AnnouncementWindow(private val elapsedMillis: () -> Long) {
+    fun open(durationMillis: Long) {
+    }
+
+    fun close() {
+    }
+
+    fun isOpen(): Boolean = true
+}
+
 abstract class BaseTransport(override val type: TransportType, displayName: String) : TransportPlugin {
     protected val state = MutableStateFlow(TransportInfo(type, displayName, available = false, running = false))
     override val info: StateFlow<TransportInfo> = state.asStateFlow()

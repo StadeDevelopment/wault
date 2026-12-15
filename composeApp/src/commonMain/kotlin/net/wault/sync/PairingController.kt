@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal expect fun <T> withPairingLock(lock: Any, block: () -> T): T
 
+const val PAIRING_ANNOUNCEMENT_WINDOW_MS = 10L * 60L * 1000L
+
 sealed interface PairingState {
     data object Idle : PairingState
     data class Showing(val payload: String) : PairingState
