@@ -1,0 +1,97 @@
+package net.wault.transport.tor
+
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import net.wault.testing.JvmTestLauncher
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+class EmbeddedTorBootstrapCancellationTest {
+
+    private val limitMillis = 3_000L
+
+    private fun <T> withStalledTor(mode: String, action: (EmbeddedTorManager, File) -> T): T {
+        val root = Files.createTempDirectory("embedded-tor-stall").toFile()
+        val before = JvmTestLauncher.descendants()
+        try {
+            val torDir = File(root, "tor").apply { mkdirs() }
+            val dataDir = File(torDir, "data").apply { mkdirs() }
+            val executable = JvmTestLauncher.create(torDir, "fake-tor", FakeTorProcess::class.java, mode)
+            val manager = EmbeddedTorManager(
+                root,
+                layoutProvider = { TorLayout(torDir, executable, dataDir, null, null) },
+                pidProvider = { 0L },
+                onionKeyPublication = OnionKeyPublication.forRuntime()
+            )
+            return action(manager, root)
+        } finally {
+            val leaked = JvmTestLauncher.leakedSince(before)
+            root.deleteRecursively()
+            assertTrue(leaked.isEmpty(), "no Tor process may outlive a cancelled bootstrap: $leaked")
+        }
+    }
+
+    private suspend fun awaitBootstrapping(manager: EmbeddedTorManager) {
+        withTimeout(30_000) { manager.statusFlow.first { it is TorStatus.Bootstrapping } }
+    }
+
+    private fun elapsed(block: () -> Unit): Long {
+        val start = System.nanoTime()
+        block()
+        return (System.nanoTime() - start) / 1_000_000
+    }
+
+    @Test
+    fun cancellingTheCallerEndsABootstrapThatNeverCompletes() = withStalledTor(FakeTorProcess.STALL_BOOTSTRAP) { manager, root ->
+        runBlocking {
+            val boot = async(Dispatchers.Default) { manager.ensureReady(0, TorBridgeConfig()) }
+            awaitBootstrapping(manager)
+            val cancelMillis = elapsed { runBlocking { boot.cancelAndJoin() } }
+            val shutdownMillis = elapsed { runBlocking { manager.shutdown() } }
+            assertTrue(cancelMillis < limitMillis, "a stalled bootstrap held its caller for $cancelMillis ms")
+            assertTrue(shutdownMillis < limitMillis, "shutdown after a stalled bootstrap took $shutdownMillis ms")
+            assertTrue(!manager.isAlive(), "the Tor process must be stopped")
+            assertTrue(!File(root, "tor/onion.key").exists(), "an aborted bootstrap must not publish an onion identity")
+        }
+    }
+
+    @Test
+    fun cancellingTheCallerEndsABootstrapWhoseControlPortNeverAnswers() = withStalledTor(FakeTorProcess.SILENT_CONTROL) { manager, root ->
+        runBlocking {
+            val started = CompletableDeferred<Unit>()
+            val boot = launch(Dispatchers.Default) {
+                started.complete(Unit)
+                runCatching { manager.ensureReady(0, TorBridgeConfig()) }
+            }
+            started.await()
+            Thread.sleep(2_500)
+            val cancelMillis = elapsed { runBlocking { boot.cancelAndJoin() } }
+            val shutdownMillis = elapsed { runBlocking { manager.shutdown() } }
+            assertTrue(cancelMillis < limitMillis, "a silent control port held its caller for $cancelMillis ms")
+            assertTrue(shutdownMillis < limitMillis, "shutdown after a silent control port took $shutdownMillis ms")
+            assertTrue(!manager.isAlive(), "the Tor process must be stopped")
+            assertTrue(!File(root, "tor/onion.key").exists(), "an aborted bootstrap must not publish an onion identity")
+        }
+    }
+
+    @Test
+    fun shutdownDoesNotWaitForABootstrapThatNeverCompletes() = withStalledTor(FakeTorProcess.STALL_BOOTSTRAP) { manager, _ ->
+        runBlocking {
+            val boot = async(Dispatchers.Default) { runCatching { manager.ensureReady(0, TorBridgeConfig()) } }
+            awaitBootstrapping(manager)
+            val shutdownMillis = elapsed { runBlocking { manager.shutdown() } }
+            val outcome = withTimeout(limitMillis) { boot.await() }
+            assertTrue(shutdownMillis < limitMillis, "shutdown waited $shutdownMillis ms for a stalled bootstrap")
+            assertTrue(outcome.isFailure, "a bootstrap interrupted by shutdown must fail rather than report Tor as ready")
+            assertTrue(!manager.isAlive(), "the Tor process must be stopped")
+        }
+    }
+}
