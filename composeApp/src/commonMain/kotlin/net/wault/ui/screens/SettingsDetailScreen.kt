@@ -509,7 +509,7 @@ private fun DataSection(container: AppContainer, onWiped: () -> Unit) {
     var importMessage by remember { mutableStateOf<String?>(null) }
     var importBusy by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
-    var identityWipeFailed by remember { mutableStateOf(false) }
+    var wipeFailure by remember { mutableStateOf<String?>(null) }
 
     SettingsGroup {
         row {
@@ -603,18 +603,18 @@ private fun DataSection(container: AppContainer, onWiped: () -> Unit) {
         )
     }
 
-    if (identityWipeFailed) {
+    wipeFailure?.let { failure ->
         AlertDialog(
             onDismissRequest = {
-                identityWipeFailed = false
+                wipeFailure = null
                 onWiped()
             },
             icon = { Icon(Icons.Default.Warning, contentDescription = null) },
             title = { Text(strings.settingsWipeVault) },
-            text = { Text(strings.settingsWipeIdentityFailed) },
+            text = { Text(failure) },
             confirmButton = {
                 TextButton(onClick = {
-                    identityWipeFailed = false
+                    wipeFailure = null
                     onWiped()
                 }) { Text(strings.close) }
             }
@@ -631,7 +631,16 @@ private fun DataSection(container: AppContainer, onWiped: () -> Unit) {
                 TextButton(onClick = {
                     confirmWipe = false
                     scope.launch {
-                        if (container.wipeAllData().succeeded) onWiped() else identityWipeFailed = true
+                        val report = container.wipeAllData()
+                        wipeFailure = when {
+                            report.succeeded -> null
+                            !report.keyMaterialInaccessible -> strings.settingsWipeKeyFailed
+                            !report.identityDestroyed && report.keyMaterialRemoved && report.biometricCleared &&
+                                report.workersStopped && report.databaseCleared && report.databaseFilesRemoved ->
+                                strings.settingsWipeIdentityFailed
+                            else -> strings.settingsWipeResidueFailed
+                        }
+                        if (wipeFailure == null) onWiped()
                     }
                 }) {
                     Text(strings.delete, color = MaterialTheme.colorScheme.error)

@@ -126,6 +126,8 @@ abstract class AppStrings {
     abstract val settingsWipeVault: String
     abstract val settingsWipeVaultBody: String
     abstract val settingsWipeIdentityFailed: String
+    abstract val settingsWipeKeyFailed: String
+    abstract val settingsWipeResidueFailed: String
     abstract val settingsLocalNetwork: String
     abstract val settingsLocalNetworkBody: String
     abstract val lockNow: String

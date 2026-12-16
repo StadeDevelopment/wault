@@ -104,10 +104,19 @@ class SyncService(
 
     fun isTransportEnabled(type: TransportType): Boolean = settings.get(type).enabled
 
-    suspend fun stop() = lifecycle.withLock {
+    suspend fun stop(): Boolean = lifecycle.withLock {
         running = false
         withContext(work) {
-            transports.all().forEach { runCatching { it.stop() } }
+            transports.all().map { transport ->
+                try {
+                    transport.stop()
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    false
+                }
+            }.all { it }
         }
     }
 

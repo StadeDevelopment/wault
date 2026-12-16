@@ -5,6 +5,8 @@ class WipeHooks(
     val destroyIdentity: () -> Unit = { net.wault.transport.destroyTransportIdentity() }
 )
 
+data class KeyMaterialDestruction(val inaccessible: Boolean, val removed: Boolean)
+
 data class WipeReport(
     val keyMaterialInaccessible: Boolean,
     val keyMaterialRemoved: Boolean,

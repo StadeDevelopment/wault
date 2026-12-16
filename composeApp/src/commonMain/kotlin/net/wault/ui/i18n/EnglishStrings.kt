@@ -137,6 +137,10 @@ object EnglishStrings : AppStrings() {
         "Sync directly over Wi-Fi when devices are nearby. Turn off to sync only over Tor."
     override val settingsWipeIdentityFailed =
         "The vault was wiped, but this device's network address could not be removed. Reinstall the app to remove it completely."
+    override val settingsWipeKeyFailed =
+        "The vault could not be wiped. Its key may still be on this device. Try again, or reinstall the app."
+    override val settingsWipeResidueFailed =
+        "The vault can no longer be opened, but some of its files could not be removed. Reinstall the app to remove them completely."
     override val lockNow = "Lock now"
 
     override val autoLockImmediate = "Immediately"

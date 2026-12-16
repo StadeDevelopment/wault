@@ -96,7 +96,10 @@ class FileVault(
         if (!rootDir.exists()) rootDir.mkdirs()
     }
 
-    override fun isInitialized(): Boolean = metaFile.exists() && metaFile.length() > 0
+    override fun isInitialized(): Boolean = metaFile.exists() && metaFile.length() > 0 && !holdsOnlyZeros(metaFile)
+
+    private fun holdsOnlyZeros(file: File): Boolean =
+        runCatching { file.readBytes().all { it == 0.toByte() } }.getOrDefault(false)
 
     override fun isUnlocked(): Boolean = dek != null
 
@@ -556,14 +559,60 @@ class FileVault(
         cached = meta
     }
 
-    override fun wipe(): Unit = synchronized(lock) {
+    override fun destroyKeyMaterial(): KeyMaterialDestruction = synchronized(lock) {
         lock()
         cached = null
-        runCatching { if (dbFile.exists()) secureDelete(dbFile) }
-        runCatching { File(rootDir, "wault.db-wal").takeIf { it.exists() }?.let { secureDelete(it) } }
-        runCatching { File(rootDir, "wault.db-shm").takeIf { it.exists() }?.let { secureDelete(it) } }
-        runCatching { if (metaFile.exists()) secureDelete(metaFile) }
-        runCatching { if (stagedPairing.exists()) secureDelete(stagedPairing) }
+        val copies = listOf(metaFile, stagedPairing).filter { it.exists() }.map { moveAside(it) } + keyCopies()
+        val unreadable = copies.distinct().map { overwrite(it) }
+        copies.distinct().forEach { runCatching { if (it.exists()) deleteFile(it) } }
+        syncDirectory()
+        val primaryGone = !metaFile.exists() && !stagedPairing.exists()
+        val leftoversUnreadable = keyCopies().all { holdsOnlyZeros(it) }
+        KeyMaterialDestruction(
+            inaccessible = primaryGone && unreadable.all { it } && leftoversUnreadable,
+            removed = !keyMaterialRemains()
+        )
+    }
+
+    override fun wipe(): Boolean = synchronized(lock) {
+        val key = destroyKeyMaterial()
+        databaseFiles().filter { it.exists() }.forEach { runCatching { secureDelete(it) } }
+        syncDirectory()
+        key.removed && !databaseFilesRemain()
+    }
+
+    private fun moveAside(file: File): File {
+        val aside = File(rootDir, KEY_COPY_PREFIX + "wipe-" + crypto.randomBytes(8).toHex() + KEY_COPY_SUFFIX)
+        return runCatching {
+            Files.move(file.toPath(), aside.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            aside
+        }.getOrDefault(file)
+    }
+
+    private fun overwrite(file: File): Boolean {
+        if (!file.exists()) return true
+        runCatching {
+            RandomAccessFile(file, "rw").use { raf ->
+                val zeros = ByteArray(4096)
+                var remaining = raf.length()
+                raf.seek(0)
+                while (remaining > 0) {
+                    val n = minOf(remaining, zeros.size.toLong()).toInt()
+                    raf.write(zeros, 0, n)
+                    remaining -= n
+                }
+                raf.fd.sync()
+            }
+        }
+        return runCatching { file.readBytes().all { it == 0.toByte() } }.getOrDefault(false)
+    }
+
+    private fun syncDirectory() {
+        runCatching {
+            if (java.nio.file.Files.getFileAttributeView(rootDir.toPath(), java.nio.file.attribute.PosixFileAttributeView::class.java) != null) {
+                java.nio.channels.FileChannel.open(rootDir.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+            }
+        }
     }
 
     override fun keyMaterialRemains(): Boolean =

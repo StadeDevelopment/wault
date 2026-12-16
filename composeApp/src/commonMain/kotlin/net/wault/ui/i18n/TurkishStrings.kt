@@ -137,6 +137,10 @@ object TurkishStrings : AppStrings() {
         "Cihazlar yakındayken Wi-Fi üzerinden doğrudan eşitle. Kapatınca yalnız Tor üzerinden eşitlenir."
     override val settingsWipeIdentityFailed =
         "Kasa silindi ancak bu cihazın ağ adresi kaldırılamadı. Tamamen kaldırmak için uygulamayı yeniden yükleyin."
+    override val settingsWipeKeyFailed =
+        "Kasa silinemedi. Kasa anahtarı hâlâ bu cihazda olabilir. Yeniden deneyin ya da uygulamayı yeniden yükleyin."
+    override val settingsWipeResidueFailed =
+        "Kasa artık açılamaz ancak bazı dosyaları kaldırılamadı. Tamamen kaldırmak için uygulamayı yeniden yükleyin."
     override val lockNow = "Şimdi kilitle"
 
     override val autoLockImmediate = "Hemen"

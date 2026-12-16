@@ -25,6 +25,7 @@ import net.wault.security.SecretStore
 import net.wault.security.UnlockAttempt
 import net.wault.security.Vault
 import net.wault.security.VaultRotation
+import net.wault.security.KeyMaterialDestruction
 import net.wault.security.WipeHooks
 import net.wault.security.WipeReport
 import net.wault.security.defaultDeviceLabel
@@ -39,6 +40,7 @@ import net.wault.totp.Totp
 import net.wault.transport.ConnectionRegistry
 import net.wault.transport.TransportPlugin
 import net.wault.transport.TransportSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,6 +56,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SHUTDOWN_GRACE_MS = 3_000L
+private const val DATABASE_WIPE_DEADLINE_MS = 30_000L
+private const val DATABASE_BUSY_RETRY_MS = 50L
 
 class AppContainer(
     driverFactory: DriverFactory,
@@ -79,6 +83,10 @@ class AppContainer(
         driver = createdDriver
         db = WaultDb(createdDriver)
         try {
+            if (!vault.isInitialized()) {
+                vault.destroyKeyMaterial()
+                clearRows()
+            }
             val marker = db.waultDbQueries.getKv(PAIRING_COMMIT).executeAsOneOrNull()
             vault.recoverPairedDataKey(marker)
             if (marker != null) db.waultDbQueries.deleteKv(PAIRING_COMMIT)
@@ -112,6 +120,7 @@ class AppContainer(
 
     internal val unlockAttempt = UnlockAttempt()
     private val uiWork = Mutex()
+    private val wipeLock = Mutex()
     @Volatile
     private var settingUp = false
     @Volatile
@@ -385,55 +394,101 @@ class AppContainer(
         return report
     }
 
-    suspend fun wipeAllData(): WipeReport {
-        val started = monotonicMillis()
-        isClosed = true
-        uiEpoch = Any()
-        setupEpoch = Any()
-        unlockAttempt.invalidate()
-        return withContext(NonCancellable + Dispatchers.IO) {
-            quiesce()
+    suspend fun wipeAllData(): WipeReport = withContext(NonCancellable) {
+        wipeLock.withLock {
+            val started = monotonicMillis()
+            isClosed = true
+            uiEpoch = Any()
+            setupEpoch = Any()
+            unlockAttempt.invalidate()
+            val key = withContext(Dispatchers.IO) {
+                runCatching { vault.destroyKeyMaterial() }.getOrDefault(KeyMaterialDestruction(inaccessible = false, removed = false))
+            }
+            val keyDone = monotonicMillis()
+            val biometricCleared = withContext(Dispatchers.IO) { runCatching { wipeHooks.clearBiometric() }.getOrDefault(false) }
+            withContext(Dispatchers.IO) { runCatching { wipeHooks.destroyIdentity() } }
+            val workersStopped = withContext(Dispatchers.IO) { quiesceWithin(SHUTDOWN_GRACE_MS) }
             val quiesced = monotonicMillis()
-            wipeStorage(started, quiesced)
+            val identityDestroyed = withContext(Dispatchers.IO) { runCatching { wipeHooks.destroyIdentity() }.isSuccess }
+            val databaseCleared = withContext(Dispatchers.IO) { clearDatabase(monotonicMillis() + DATABASE_WIPE_DEADLINE_MS) }
+            val databaseClosed = withContext(Dispatchers.IO) { runCatching { driver.close() }.isSuccess }
+            val wipedFiles = databaseClosed && withContext(Dispatchers.IO) { runCatching { vault.wipe() }.getOrDefault(false) }
+            val databaseDone = monotonicMillis()
+            val identityStillGone = withContext(Dispatchers.IO) { runCatching { wipeHooks.destroyIdentity() }.isSuccess }
+            val filesRemoved = wipedFiles && !vault.databaseFilesRemain()
+            val keyRemoved = key.removed && !vault.keyMaterialRemains()
+            WipeReport(
+                keyMaterialInaccessible = key.inaccessible,
+                keyMaterialRemoved = keyRemoved,
+                biometricCleared = biometricCleared,
+                identityDestroyed = identityDestroyed && identityStillGone,
+                workersStopped = workersStopped,
+                databaseCleared = databaseCleared,
+                databaseFilesRemoved = filesRemoved,
+                keyMaterialMillis = keyDone - started,
+                quiesceMillis = quiesced - keyDone,
+                databaseMillis = databaseDone - quiesced,
+                totalMillis = monotonicMillis() - started,
+                succeeded = key.inaccessible && keyRemoved && biometricCleared && identityDestroyed && identityStillGone &&
+                    workersStopped && databaseCleared && filesRemoved
+            )
         }
     }
 
-    private fun wipeStorage(started: Long, quiesced: Long): WipeReport {
-        val databaseCleared = runCatching {
-            db.waultDbQueries.transaction {
-                db.waultDbQueries.wipeItems()
-                db.waultDbQueries.wipeFolders()
-                db.waultDbQueries.wipeDevices()
-                db.waultDbQueries.wipeRatchetSessions()
-                db.waultDbQueries.wipeOutbox()
-                db.waultDbQueries.wipeProcessedEnvelope()
-                db.waultDbQueries.wipeSyncCursors()
-                db.waultDbQueries.wipeKeyValue()
-                db.waultDbQueries.wipeTransportConfig()
-            }
-        }.isSuccess
-        runCatching { driver.close() }
-        val databaseDone = monotonicMillis()
-        val biometricCleared = runCatching { wipeHooks.clearBiometric() }.getOrDefault(false)
-        val identityDestroyed = runCatching { wipeHooks.destroyIdentity() }.isSuccess
-        runCatching { vault.wipe() }
-        val keyDone = monotonicMillis()
-        val keyGone = !vault.keyMaterialRemains()
-        val databaseFilesGone = !vault.databaseFilesRemain()
-        return WipeReport(
-            keyMaterialInaccessible = keyGone,
-            keyMaterialRemoved = keyGone,
-            biometricCleared = biometricCleared,
-            identityDestroyed = identityDestroyed,
-            workersStopped = true,
-            databaseCleared = databaseCleared,
-            databaseFilesRemoved = databaseFilesGone,
-            keyMaterialMillis = keyDone - started,
-            quiesceMillis = quiesced - started,
-            databaseMillis = databaseDone - quiesced,
-            totalMillis = monotonicMillis() - started,
-            succeeded = identityDestroyed
-        )
+    private suspend fun quiesceWithin(graceMillis: Long): Boolean {
+        val syncStopped = finishedWithin(graceMillis) {
+            uiWork.withLock { Unit }
+            sync.stop()
+        }
+        val job = appScope.coroutineContext[Job]
+        job?.cancel()
+        val jobsStopped = finishedWithin(graceMillis) {
+            job?.join()
+            true
+        }
+        return syncStopped && jobsStopped
+    }
+
+    private suspend fun finishedWithin(graceMillis: Long, work: suspend () -> Boolean): Boolean {
+        val started = monotonicMillis()
+        val outcome = try {
+            withTimeoutOrNull(graceMillis) { work() }
+        } catch (cancelled: CancellationException) {
+            null
+        } catch (failure: Exception) {
+            null
+        }
+        return outcome == true && monotonicMillis() - started < graceMillis
+    }
+
+    private fun clearDatabase(deadline: Long): Boolean {
+        while (true) {
+            val outcome = runCatching { clearRows() }
+            if (outcome.isSuccess) return true
+            val error = outcome.exceptionOrNull()
+            if (!isBusy(error) || monotonicMillis() >= deadline) return false
+            Thread.sleep(DATABASE_BUSY_RETRY_MS)
+        }
+    }
+
+    private fun isBusy(error: Throwable?): Boolean = generateSequence(error) { it.cause }.any { cause ->
+        val message = cause.message.orEmpty()
+        message.contains("SQLITE_BUSY") || message.contains("database is locked") ||
+            cause::class.simpleName == "SQLiteDatabaseLockedException"
+    }
+
+    private fun clearRows() {
+        db.waultDbQueries.transaction {
+            db.waultDbQueries.wipeItems()
+            db.waultDbQueries.wipeFolders()
+            db.waultDbQueries.wipeDevices()
+            db.waultDbQueries.wipeRatchetSessions()
+            db.waultDbQueries.wipeOutbox()
+            db.waultDbQueries.wipeProcessedEnvelope()
+            db.waultDbQueries.wipeSyncCursors()
+            db.waultDbQueries.wipeKeyValue()
+            db.waultDbQueries.wipeTransportConfig()
+        }
     }
 
     suspend fun close() {

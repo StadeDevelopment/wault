@@ -25,7 +25,8 @@ interface Vault {
     fun setDuressPassword(password: String)
     fun isDuressPassword(candidate: String): Boolean
     fun clearDuressPassword()
-    fun wipe()
+    fun destroyKeyMaterial(): KeyMaterialDestruction
+    fun wipe(): Boolean
     fun keyMaterialRemains(): Boolean
     fun databaseFilesRemain(): Boolean
     fun metaPath(): String

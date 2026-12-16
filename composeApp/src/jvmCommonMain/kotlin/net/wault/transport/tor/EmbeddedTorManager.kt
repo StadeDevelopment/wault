@@ -2,6 +2,11 @@ package net.wault.transport.tor
 
 import net.wault.backgroundFailures
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runInterruptible
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -38,6 +43,8 @@ class EmbeddedTorManager(
     @Volatile private var socksPort: Int = 0
     @Volatile private var controlClient: TorControlClient? = null
     @Volatile private var cookieHexCached: String? = null
+    @Volatile private var bootingProcess: Process? = null
+    @Volatile private var bootingClient: TorControlClient? = null
 
     override suspend fun ensureReady(localPort: Int, bridges: TorBridgeConfig): TorReady = mutex.withLock {
         ready?.let { current ->
@@ -49,7 +56,7 @@ class EmbeddedTorManager(
             invalidate()
         }
         try {
-            withContext(Dispatchers.IO) { bootInternal(localPort, bridges) }
+            abortableBoot { bootInternal(localPort, bridges) }
         } catch (error: Throwable) {
             runCatching { stopRuntime() }.onFailure(error::addSuppressed)
             status.value = TorStatus.Failed(error.message ?: error::class.simpleName ?: "unknown")
@@ -58,7 +65,36 @@ class EmbeddedTorManager(
         ready ?: error("Tor failed to come up")
     }
 
-    private fun bootInternal(localPort: Int, bridges: TorBridgeConfig): TorReady {
+    private suspend fun <T> abortableBoot(block: () -> T): T = coroutineScope {
+        val finished = AtomicBoolean(false)
+        val guard = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (finished.compareAndSet(false, true)) abortBoot()
+            }
+        }
+        try {
+            runInterruptible(Dispatchers.IO) { block() }
+        } finally {
+            finished.set(true)
+            guard.cancel()
+        }
+    }
+
+    private fun abortBoot() {
+        runCatching { bootingClient?.close() }
+        runCatching { bootingProcess?.destroy() }
+    }
+
+    private fun bootInternal(localPort: Int, bridges: TorBridgeConfig): TorReady = try {
+        bootTor(localPort, bridges)
+    } finally {
+        bootingClient = null
+        bootingProcess = null
+    }
+
+    private fun bootTor(localPort: Int, bridges: TorBridgeConfig): TorReady {
         status.value = TorStatus.Bootstrapping(0, "preparing")
         val layout = layoutProvider()
         val socks = pickFreePort()
@@ -101,6 +137,7 @@ class EmbeddedTorManager(
             .directory(layout.torDir)
         val proc = builder.start()
         process = proc
+        bootingProcess = proc
         val job = SupervisorJob()
         runtimeJob = job
         val scope = CoroutineScope(job + Dispatchers.IO + backgroundFailures)
@@ -133,6 +170,7 @@ class EmbeddedTorManager(
         val cookieHex = waitForCookie(cookieFile)
         cookieHexCached = cookieHex
         val client = waitForControl(ctrl)
+        bootingClient = client
         var keepClient = false
         try {
             client.authenticate(cookieHex)
@@ -222,7 +260,12 @@ class EmbeddedTorManager(
         }
     }
 
-    override suspend fun shutdown() = mutex.withLock {
+    override suspend fun shutdown() {
+        abortBoot()
+        stopUnderLock()
+    }
+
+    private suspend fun stopUnderLock() = mutex.withLock {
         val job = stopRuntime()
         job?.cancelAndJoin()
         status.value = TorStatus.Idle
