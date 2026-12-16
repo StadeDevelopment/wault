@@ -5,6 +5,9 @@ import net.wault.transport.Connection
 import net.wault.transport.LinkBoundConnection
 import net.wault.transport.TransportType
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -38,8 +41,8 @@ class SyncAddressRefreshTest {
         opened.clear()
     }
 
-    private fun newNode(label: String, scope: CoroutineScope, advertise: String?): SyncNode {
-        val node = SyncNode(label, scope, time)
+    private fun newNode(label: String, scope: CoroutineScope, advertise: String?, work: CoroutineContext = Dispatchers.IO): SyncNode {
+        val node = SyncNode(label, scope, time, work)
         node.vault.setup("master password for $label")
         advertise?.let { node.transports.register(FakeLanTransport(it)) }
         opened.add(node)
@@ -212,8 +215,9 @@ class SyncAddressRefreshTest {
 
     @Test
     fun `a peer with no address is reported instead of failing silently`() = runTest {
-        val alice = newNode("alice", this, null)
-        val bob = newNode("bob", this, null)
+        val onScheduler = StandardTestDispatcher(testScheduler)
+        val alice = newNode("alice", this, null, onScheduler)
+        val bob = newNode("bob", this, null, onScheduler)
         linkVaults(alice, bob)
         pair(alice, bob)
 

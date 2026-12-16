@@ -16,6 +16,8 @@ import net.wault.transport.Connection
 import net.wault.transport.ConnectionRegistry
 import net.wault.transport.TransportSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.channels.Channel
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicLong
@@ -25,7 +27,8 @@ internal val FAST_KDF = KdfParams(memoryKib = 1024, iterations = 1, parallelism 
 internal class SyncNode(
     val label: String,
     scope: CoroutineScope,
-    private val timeSource: AtomicLong
+    private val timeSource: AtomicLong,
+    work: CoroutineContext = Dispatchers.IO
 ) {
     val crypto = platformCrypto()
     private val pq = platformPq()
@@ -68,7 +71,8 @@ internal class SyncNode(
             rotation = rotation,
             scope = scope,
             isEnabled = { true },
-            clock = clock
+            clock = clock,
+            work = work
         )
     }
 

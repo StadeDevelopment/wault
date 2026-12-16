@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -44,7 +45,8 @@ class SyncService(
     private val rotation: VaultRotation,
     private val scope: CoroutineScope,
     private val isEnabled: () -> Boolean,
-    private val clock: () -> Long = { currentTimeMillis() }
+    private val clock: () -> Long = { currentTimeMillis() },
+    private val work: CoroutineContext = Dispatchers.IO
 ) {
     private val statuses = MutableStateFlow<Map<String, PeerSyncStatus>>(emptyMap())
     val peerStatus: StateFlow<Map<String, PeerSyncStatus>> = statuses.asStateFlow()
@@ -77,25 +79,25 @@ class SyncService(
 
     suspend fun start() = lifecycle.withLock {
         if (running || transports.all().isEmpty()) return@withLock
-        val enabled = withContext(Dispatchers.IO) {
+        val enabled = withContext(work) {
             transports.all().filter { settings.get(it.type).enabled }
         }
         running = true
         for (plugin in enabled) {
-            scope.launch(Dispatchers.IO) {
+            scope.launch(work) {
                 runCatching { plugin.start { connection -> serve(connection) } }
             }
         }
-        scope.launch(Dispatchers.IO) { periodicSync() }
+        scope.launch(work) { periodicSync() }
         Unit
     }
 
     suspend fun setTransportEnabled(type: TransportType, enabled: Boolean) = lifecycle.withLock {
-        withContext(Dispatchers.IO) {
+        withContext(work) {
             settings.setEnabled(type, enabled)
             val plugin = transports.get(type) ?: return@withContext
             if (!enabled) runCatching { plugin.stop() }
-            else if (running) scope.launch(Dispatchers.IO) { runCatching { plugin.start { connection -> serve(connection) } } }
+            else if (running) scope.launch(work) { runCatching { plugin.start { connection -> serve(connection) } } }
         }
         Unit
     }
@@ -104,13 +106,13 @@ class SyncService(
 
     suspend fun stop() = lifecycle.withLock {
         running = false
-        withContext(Dispatchers.IO) {
+        withContext(work) {
             transports.all().forEach { runCatching { it.stop() } }
         }
     }
 
     suspend fun reconnectNearby() {
-        val announce = withContext(Dispatchers.IO) { isEnabled() && settings.get(TransportType.LAN).enabled }
+        val announce = withContext(work) { isEnabled() && settings.get(TransportType.LAN).enabled }
         if (announce) {
             transports.all().filterIsInstance<AnnouncingTransport>().forEach { transport ->
                 runCatching { transport.openAnnouncementWindow(REDISCOVERY_ANNOUNCEMENT_WINDOW_MS) }
@@ -119,10 +121,10 @@ class SyncService(
         syncNow()
     }
 
-    suspend fun syncNow() = withContext(Dispatchers.IO) {
+    suspend fun syncNow() = withContext(work) {
         if (!isEnabled()) return@withContext
         for (peer in devices.peers()) {
-            scope.launch(Dispatchers.IO) { runCatching { dial(peer.id) } }
+            scope.launch(work) { runCatching { dial(peer.id) } }
         }
     }
 
