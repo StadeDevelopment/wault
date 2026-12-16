@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -94,4 +95,31 @@ class EmbeddedTorBootstrapCancellationTest {
             assertTrue(!manager.isAlive(), "the Tor process must be stopped")
         }
     }
+
+    @Test
+    fun shutdownDoesNotWaitWhileTheControlPortNeverOpens() = withStalledTor(FakeTorProcess.NO_CONTROL_PORT) { manager, root ->
+        runBlocking {
+            val boot = async(Dispatchers.Default) { runCatching { manager.ensureReady(0, TorBridgeConfig()) } }
+            awaitBootstrapping(manager)
+            withTimeout(30_000) { while (!cookieWritten(root)) delay(50) }
+            Thread.sleep(500)
+            val shutdownMillis = elapsed { runBlocking { manager.shutdown() } }
+            val outcome = withTimeout(limitMillis) { boot.await() }
+            assertTrue(shutdownMillis < limitMillis, "shutdown waited $shutdownMillis ms for a control port that never opened")
+            assertTrue(outcome.isFailure, "a bootstrap interrupted by shutdown must fail rather than report Tor as ready")
+            assertTrue(!manager.isAlive(), "the Tor process must be stopped")
+        }
+    }
+
+    @Test
+    fun aTorProcessThatExitsBeforeItsControlPortOpensFailsTheBootstrapPromptly() = withStalledTor(FakeTorProcess.EXIT_BEFORE_CONTROL) { manager, _ ->
+        runBlocking {
+            val bootMillis = elapsed { runBlocking { runCatching { manager.ensureReady(0, TorBridgeConfig()) }.also { assertTrue(it.isFailure, "a Tor process that exited must not be reported as ready") } } }
+            assertTrue(bootMillis < 10_000, "a bootstrap kept waiting $bootMillis ms for a Tor process that had already exited")
+            assertTrue(!manager.isAlive(), "the Tor process must be stopped")
+        }
+    }
+
+    private fun cookieWritten(root: File): Boolean =
+        root.walkTopDown().any { it.isFile && it.length() == 32L && it.name.contains("cookie") }
 }

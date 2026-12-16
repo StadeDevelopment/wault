@@ -11,11 +11,14 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import kotlin.system.exitProcess
 import net.wault.testing.JvmTestLauncher
 
 object FakeTorProcess {
     const val STALL_BOOTSTRAP = "--fake-tor-stall-bootstrap"
     const val SILENT_CONTROL = "--fake-tor-silent-control"
+    const val NO_CONTROL_PORT = "--fake-tor-no-control-port"
+    const val EXIT_BEFORE_CONTROL = "--fake-tor-exit-before-control"
 
     private val random = SecureRandom()
     @Volatile private var stallBootstrap = false
@@ -29,6 +32,11 @@ object FakeTorProcess {
         val controlPort = torrc.first { it.startsWith("ControlPort ") }.substringAfterLast(':').toInt()
         val cookieFile = File(torrc.first { it.startsWith("CookieAuthFile ") }.substringAfter(' '))
         JvmTestLauncher.exitWithParent()
+        if (NO_CONTROL_PORT in args || EXIT_BEFORE_CONTROL in args) {
+            cookieFile.writeBytes(ByteArray(32).also(random::nextBytes))
+            if (EXIT_BEFORE_CONTROL in args) exitProcess(1)
+            while (true) Thread.sleep(60_000)
+        }
         val server = listen(controlPort)
         cookieFile.writeBytes(ByteArray(32).also(random::nextBytes))
         println("[notice] Bootstrapped 100% (done): Done")
