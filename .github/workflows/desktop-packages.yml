@@ -21,14 +21,17 @@ jobs:
             label: macOS
             tasks: ":composeApp:packageDmg"
             patterns: "*.dmg"
+            python: python3
           - os: windows-latest
             label: Windows
             tasks: ":composeApp:packageExe"
             patterns: "*.exe"
+            python: python
           - os: ubuntu-latest
             label: Linux
             tasks: ":composeApp:packageDeb :composeApp:packageRpm"
             patterns: "*.deb *.rpm"
+            python: python3
 
     steps:
       - name: Checkout
@@ -41,13 +44,33 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm rpm2cpio cpio fakeroot xvfb
+
+      - name: Check out the published Stade Core source
+        uses: actions/checkout@v4
+        with:
+          repository: StadeDevelopment/stade-core
+          ref: 21da6cfe459b8dffbc21d7d9aa261036820a5a00
+          path: stade-core
+          persist-credentials: false
+
+      - name: Install Rust 1.98.1
+        shell: bash
+        run: rustup toolchain install 1.98.1 --profile minimal --no-self-update
+
+      - name: Build and verify Stade Core
+        shell: bash
+        run: ${{ matrix.python }} .github/scripts/core_release_gate.py core stade-core build/core-release/core.json
+
       - name: Grant execute permission for gradlew
         if: runner.os != 'Windows'
         run: chmod +x gradlew
 
       - name: Build installers
         shell: bash
-        run: ./gradlew ${{ matrix.tasks }} --stacktrace
+        run: ./gradlew ${{ matrix.tasks }} --stacktrace -PstadeCoreDesktop=true -PstadeCoreSdkDir="$GITHUB_WORKSPACE/stade-core/target"
 
       - name: Collect installers
         id: collect
@@ -86,6 +109,18 @@ jobs:
           ls -lh dist
           echo "has_assets=1" >> "$GITHUB_OUTPUT"
 
+      - name: Verify Stade Core inside the installers
+        shell: bash
+        run: ${{ matrix.python }} .github/scripts/core_release_gate.py packages wault build/core-release/core.json dist/core-release-packages.json dist/Wault*
+
+      - name: Upload Core release report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wault-${{ matrix.label }}-core-release-report
+          path: build/core-release/
+          if-no-files-found: ignore
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -93,8 +128,40 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  publish:
+    name: Attach installers to the release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download verified installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wault-*
+          path: verified
+
+      - name: Check every installer against its verification report
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for label in macOS Windows Linux; do
+            folder="verified/wault-${label}"
+            report="${folder}/core-release-packages.json"
+            if [ ! -f "$report" ]; then
+              echo "::error::No verification report for ${label}"
+              exit 1
+            fi
+            mapfile -t files < <(find "$folder" -maxdepth 1 -type f -name 'Wault*')
+            python3 .github/scripts/core_release_gate.py release-files "$report" "${files[@]}"
+            cp "${files[@]}" dist/
+          done
+          ls -lh dist
+
       - name: Attach installers to the release
-        if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
