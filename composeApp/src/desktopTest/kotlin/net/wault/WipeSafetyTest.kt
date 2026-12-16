@@ -177,6 +177,13 @@ class WipeSafetyTest {
         override fun selfAddress(): String? = null
     }
 
+    private fun recordTiming(scenario: String, observedKeyMillis: Long, report: WipeReport?) {
+        val reported = report?.let {
+            " key=${it.keyMaterialMillis} workers=${it.quiesceMillis} database=${it.databaseMillis} total=${it.totalMillis} complete=${it.succeeded}"
+        }.orEmpty()
+        println("WIPE_TIMING scenario=$scenario keyObserved=$observedKeyMillis$reported")
+    }
+
     private fun wipeInBackground(target: AppContainer) = background.async { target.wipeAllData() }
 
     private fun wipeWithin(target: AppContainer): WipeReport =
@@ -206,6 +213,7 @@ class WipeSafetyTest {
         assertTrue(keyMillis in 0 until keyLimitMillis, "the key file stayed readable for $keyMillis ms while Tor was stopping")
 
         val report = runBlocking { withTimeout(20_000) { pending.await() } }
+        recordTiming("tor-never-stops", keyMillis, report)
         assertTrue(report.keyMaterialMillis < keyLimitMillis, "reported key destruction took ${report.keyMaterialMillis} ms")
         assertFalse(report.workersStopped, "a transport that never stopped must be reported, not hidden: $report")
         assertTrue(report.keyMaterialInaccessible && report.keyMaterialRemoved, "key destruction stands on its own: $report")
@@ -344,6 +352,7 @@ class WipeSafetyTest {
         val report = wipeWithin(target)
         val keyMillis = watch.millisUntilGone(keyLimitMillis)
         assertTrue(keyMillis in 0 until keyLimitMillis, "key destruction took $keyMillis ms with a large database")
+        recordTiming("large-database", keyMillis, report)
         assertTrue(watch.databaseStillPresentWhenKeyWentAway(), "the key must go before the database is touched")
         assertTrue(report.keyMaterialMillis <= report.totalMillis && report.keyMaterialMillis < keyLimitMillis, "$report")
         assertTrue(report.succeeded, "$report")
@@ -370,6 +379,7 @@ class WipeSafetyTest {
         val report = wipeWithin(target)
         holder.join()
         val keyMillis = watch.millisUntilGone(keyLimitMillis)
+        recordTiming("open-transaction", keyMillis, report)
         assertTrue(keyMillis in 0 until keyLimitMillis, "an open transaction delayed key destruction to $keyMillis ms")
         assertTrue(report.databaseCleared, "rows must be cleared once the transaction ends: $report")
         assertTrue(report.succeeded, "$report")
@@ -428,6 +438,7 @@ class WipeSafetyTest {
             }
         }
         val keyMillis = watch.millisUntilGone(keyLimitMillis + 2_000)
+        recordTiming("duress", keyMillis, null)
         assertTrue(keyMillis in 0 until keyLimitMillis, "the duress wipe left the key readable for $keyMillis ms")
         assertEquals(UnlockOutcome.Duress, runBlocking { withTimeout(20_000) { outcome.await() } })
         assertFalse(vault.keyMaterialRemains())
