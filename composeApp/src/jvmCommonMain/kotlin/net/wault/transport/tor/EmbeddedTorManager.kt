@@ -45,6 +45,7 @@ class EmbeddedTorManager(
     @Volatile private var cookieHexCached: String? = null
     @Volatile private var bootingProcess: Process? = null
     @Volatile private var bootingClient: TorControlClient? = null
+    @Volatile private var bootAborted = false
 
     override suspend fun ensureReady(localPort: Int, bridges: TorBridgeConfig): TorReady = mutex.withLock {
         ready?.let { current ->
@@ -56,6 +57,7 @@ class EmbeddedTorManager(
             invalidate()
         }
         try {
+            bootAborted = false
             abortableBoot { bootInternal(localPort, bridges) }
         } catch (error: Throwable) {
             runCatching { stopRuntime() }.onFailure(error::addSuppressed)
@@ -83,6 +85,7 @@ class EmbeddedTorManager(
     }
 
     private fun abortBoot() {
+        bootAborted = true
         runCatching { bootingClient?.close() }
         runCatching { bootingProcess?.destroy() }
     }
@@ -167,9 +170,9 @@ class EmbeddedTorManager(
         Runtime.getRuntime().addShutdownHook(hook)
         shutdownHook = hook
 
-        val cookieHex = waitForCookie(cookieFile)
+        val cookieHex = waitForCookie(cookieFile, proc)
         cookieHexCached = cookieHex
-        val client = waitForControl(ctrl)
+        val client = waitForControl(ctrl, proc)
         bootingClient = client
         var keepClient = false
         try {
@@ -307,9 +310,15 @@ class EmbeddedTorManager(
         return job
     }
 
-    private fun waitForCookie(file: File): String {
+    private fun requireBootContinues(proc: Process) {
+        check(!bootAborted) { "Tor bootstrap was stopped" }
+        check(proc.isAlive) { "Tor exited during bootstrap with status ${proc.exitValue()}" }
+    }
+
+    private fun waitForCookie(file: File, proc: Process): String {
         val deadline = System.currentTimeMillis() + 20_000
         while (System.currentTimeMillis() < deadline) {
+            requireBootContinues(proc)
             if (file.exists() && file.length() == 32L) {
                 return file.readBytes().joinToString("") { "%02x".format(it) }
             }
@@ -318,10 +327,11 @@ class EmbeddedTorManager(
         error("Tor control cookie not produced within timeout")
     }
 
-    private fun waitForControl(port: Int): TorControlClient {
+    private fun waitForControl(port: Int, proc: Process): TorControlClient {
         val deadline = System.currentTimeMillis() + 20_000
         var last: Throwable? = null
         while (System.currentTimeMillis() < deadline) {
+            requireBootContinues(proc)
             try {
                 return TorControlClient("127.0.0.1", port, connectTimeoutMillis = 1_000)
             } catch (error: Throwable) {
