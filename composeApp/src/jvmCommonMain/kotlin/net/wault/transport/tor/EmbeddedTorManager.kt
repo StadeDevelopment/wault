@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +79,9 @@ class EmbeddedTorManager(
         }
         try {
             runInterruptible(Dispatchers.IO) { block() }
+        } catch (failure: Throwable) {
+            ensureActive()
+            throw failure
         } finally {
             finished.set(true)
             guard.cancel()
