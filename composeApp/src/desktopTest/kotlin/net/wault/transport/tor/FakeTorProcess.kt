@@ -14,10 +14,17 @@ import java.util.Base64
 import net.wault.testing.JvmTestLauncher
 
 object FakeTorProcess {
+    const val STALL_BOOTSTRAP = "--fake-tor-stall-bootstrap"
+    const val SILENT_CONTROL = "--fake-tor-silent-control"
+
     private val random = SecureRandom()
+    @Volatile private var stallBootstrap = false
+    @Volatile private var silentControl = false
 
     @JvmStatic
     fun main(args: Array<String>) {
+        stallBootstrap = STALL_BOOTSTRAP in args
+        silentControl = SILENT_CONTROL in args
         val torrc = File(args[args.indexOf("-f") + 1]).readLines()
         val controlPort = torrc.first { it.startsWith("ControlPort ") }.substringAfterLast(':').toInt()
         val cookieFile = File(torrc.first { it.startsWith("CookieAuthFile ") }.substringAfter(' '))
@@ -55,6 +62,9 @@ object FakeTorProcess {
             val command = reader.readLine() ?: return
             when {
                 command.startsWith("AUTHENTICATE") -> reply("250 OK")
+                silentControl -> Unit
+                command == "GETINFO status/bootstrap-phase" && stallBootstrap ->
+                    reply("250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=5 TAG=conn SUMMARY=\"Connecting to a relay\"", "250 OK")
                 command == "GETINFO status/bootstrap-phase" ->
                     reply("250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY=\"Done\"", "250 OK")
                 command.startsWith("SETEVENTS") -> reply("250 OK")

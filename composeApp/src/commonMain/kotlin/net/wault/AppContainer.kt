@@ -25,6 +25,8 @@ import net.wault.security.SecretStore
 import net.wault.security.UnlockAttempt
 import net.wault.security.Vault
 import net.wault.security.VaultRotation
+import net.wault.security.WipeHooks
+import net.wault.security.WipeReport
 import net.wault.security.defaultDeviceLabel
 import net.wault.security.platformName
 import net.wault.sync.DeviceSessions
@@ -57,7 +59,8 @@ class AppContainer(
     driverFactory: DriverFactory,
     val vault: Vault,
     private val clock: () -> Long = { currentTimeMillis() },
-    transportFactory: (String, TransportSettings) -> List<TransportPlugin> = { _, _ -> emptyList() }
+    transportFactory: (String, TransportSettings) -> List<TransportPlugin> = { _, _ -> emptyList() },
+    private val wipeHooks: WipeHooks = WipeHooks()
 ) {
     val crypto: CryptoApi = platformCrypto()
     val pq: PqCrypto = platformPq()
@@ -382,19 +385,21 @@ class AppContainer(
         return report
     }
 
-    suspend fun wipeAllData(): Boolean {
+    suspend fun wipeAllData(): WipeReport {
+        val started = monotonicMillis()
         isClosed = true
         uiEpoch = Any()
         setupEpoch = Any()
         unlockAttempt.invalidate()
         return withContext(NonCancellable + Dispatchers.IO) {
             quiesce()
-            wipeStorage()
+            val quiesced = monotonicMillis()
+            wipeStorage(started, quiesced)
         }
     }
 
-    private fun wipeStorage(): Boolean {
-        runCatching {
+    private fun wipeStorage(started: Long, quiesced: Long): WipeReport {
+        val databaseCleared = runCatching {
             db.waultDbQueries.transaction {
                 db.waultDbQueries.wipeItems()
                 db.waultDbQueries.wipeFolders()
@@ -406,12 +411,29 @@ class AppContainer(
                 db.waultDbQueries.wipeKeyValue()
                 db.waultDbQueries.wipeTransportConfig()
             }
-        }
+        }.isSuccess
         runCatching { driver.close() }
-        runCatching { net.wault.security.clearBiometricUnlock() }
-        val identityDestroyed = runCatching { net.wault.transport.destroyTransportIdentity() }.isSuccess
+        val databaseDone = monotonicMillis()
+        val biometricCleared = runCatching { wipeHooks.clearBiometric() }.getOrDefault(false)
+        val identityDestroyed = runCatching { wipeHooks.destroyIdentity() }.isSuccess
         runCatching { vault.wipe() }
-        return identityDestroyed
+        val keyDone = monotonicMillis()
+        val keyGone = !vault.keyMaterialRemains()
+        val databaseFilesGone = !vault.databaseFilesRemain()
+        return WipeReport(
+            keyMaterialInaccessible = keyGone,
+            keyMaterialRemoved = keyGone,
+            biometricCleared = biometricCleared,
+            identityDestroyed = identityDestroyed,
+            workersStopped = true,
+            databaseCleared = databaseCleared,
+            databaseFilesRemoved = databaseFilesGone,
+            keyMaterialMillis = keyDone - started,
+            quiesceMillis = quiesced - started,
+            databaseMillis = databaseDone - quiesced,
+            totalMillis = monotonicMillis() - started,
+            succeeded = identityDestroyed
+        )
     }
 
     suspend fun close() {
@@ -435,3 +457,7 @@ class AppContainer(
 }
 
 expect fun currentTimeMillis(): Long
+
+internal fun monotonicMillis(): Long = MONOTONIC_ORIGIN.elapsedNow().inWholeMilliseconds
+
+private val MONOTONIC_ORIGIN = kotlin.time.TimeSource.Monotonic.markNow()

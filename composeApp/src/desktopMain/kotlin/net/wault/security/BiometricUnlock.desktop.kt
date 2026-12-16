@@ -19,4 +19,4 @@ actual suspend fun requestBiometricUnlock(
     cancel: String
 ): BiometricOutcome = BiometricOutcome.Unavailable
 
-actual fun clearBiometricUnlock() = Unit
+actual fun clearBiometricUnlock(): Boolean = true

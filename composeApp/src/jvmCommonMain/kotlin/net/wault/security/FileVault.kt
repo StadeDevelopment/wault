@@ -21,6 +21,8 @@ private const val DEK_LEN = 32
 private const val KEK_LEN = 32
 private const val RECOVERY_LEN = 20
 private const val LOCKOUT_THRESHOLD = 5
+private const val KEY_COPY_PREFIX = ".wault-meta-"
+private const val KEY_COPY_SUFFIX = ".tmp"
 private val VERIFIER_PLAINTEXT = "WAULT-VERIFY-01".encodeToByteArray()
 private val DURESS_PLAINTEXT = "WAULT-DURESS-01".encodeToByteArray()
 private val RECOVERY_INFO = "wault.recovery.v1".encodeToByteArray()
@@ -74,7 +76,8 @@ private data class VaultMeta(
 class FileVault(
     private val rootDir: File,
     private val crypto: CryptoApi,
-    private val kdfParams: KdfParams = KdfParams.Balanced
+    private val kdfParams: KdfParams = KdfParams.Balanced,
+    private val deleteFile: (File) -> Boolean = { it.delete() }
 ) : Vault {
 
     private val metaFile = File(rootDir, "wault.vault")
@@ -563,6 +566,17 @@ class FileVault(
         runCatching { if (stagedPairing.exists()) secureDelete(stagedPairing) }
     }
 
+    override fun keyMaterialRemains(): Boolean =
+        metaFile.exists() || stagedPairing.exists() || keyCopies().isNotEmpty()
+
+    override fun databaseFilesRemain(): Boolean = databaseFiles().any { it.exists() }
+
+    private fun keyCopies(): List<File> =
+        rootDir.listFiles { file -> file.name.startsWith(KEY_COPY_PREFIX) && file.name.endsWith(KEY_COPY_SUFFIX) }?.toList().orEmpty()
+
+    private fun databaseFiles(): List<File> =
+        listOf(dbFile, File(rootDir, "wault.db-wal"), File(rootDir, "wault.db-shm"), File(rootDir, "wault.db-journal"))
+
     override fun autoLockSeconds(): Int = (cached ?: readMeta())?.policy?.autoLockSeconds ?: AutoLock.IMMEDIATE
 
     override fun setAutoLockSeconds(value: Int) = mutatePolicy { it.autoLockSeconds = value }
@@ -621,7 +635,7 @@ class FileVault(
         writeAtomic(metaFile, json.encodeToString(VaultMeta.serializer(), meta).encodeToByteArray())
 
     private fun writeAtomic(destination: File, bytes: ByteArray) {
-        val temp = Files.createTempFile(rootDir.toPath(), ".wault-meta-", ".tmp")
+        val temp = Files.createTempFile(rootDir.toPath(), KEY_COPY_PREFIX, KEY_COPY_SUFFIX)
         try {
             RandomAccessFile(temp.toFile(), "rw").use { handle ->
                 handle.write(bytes)
@@ -653,6 +667,6 @@ class FileVault(
                 }
             }
         }
-        file.delete()
+        deleteFile(file)
     }
 }

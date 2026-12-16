@@ -38,11 +38,16 @@ actual fun isBiometricEnrolled(): Boolean =
 
 actual fun hasBiometricSecret(): Boolean = secretFile().exists() && secretFile().length() > NONCE_LEN
 
-actual fun clearBiometricUnlock() {
+actual fun clearBiometricUnlock(): Boolean {
     runCatching { secretFile().delete() }
     runCatching {
         KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
     }
+    val fileGone = runCatching { !secretFile().exists() }.getOrDefault(false)
+    val keyGone = runCatching {
+        !KeyStore.getInstance(KEYSTORE).apply { load(null) }.containsAlias(KEY_ALIAS)
+    }.getOrDefault(false)
+    return fileGone && keyGone
 }
 
 private const val RESUME_TIMEOUT_MS = 4_000L

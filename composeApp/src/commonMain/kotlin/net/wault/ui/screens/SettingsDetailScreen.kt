@@ -631,7 +631,7 @@ private fun DataSection(container: AppContainer, onWiped: () -> Unit) {
                 TextButton(onClick = {
                     confirmWipe = false
                     scope.launch {
-                        if (container.wipeAllData()) onWiped() else identityWipeFailed = true
+                        if (container.wipeAllData().succeeded) onWiped() else identityWipeFailed = true
                     }
                 }) {
                     Text(strings.delete, color = MaterialTheme.colorScheme.error)

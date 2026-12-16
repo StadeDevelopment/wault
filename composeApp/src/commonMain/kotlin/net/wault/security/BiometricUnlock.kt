@@ -34,4 +34,4 @@ expect suspend fun requestBiometricUnlock(
     cancel: String
 ): BiometricOutcome
 
-expect fun clearBiometricUnlock()
+expect fun clearBiometricUnlock(): Boolean
