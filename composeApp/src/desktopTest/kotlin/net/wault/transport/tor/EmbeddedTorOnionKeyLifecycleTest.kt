@@ -1,5 +1,6 @@
 package net.wault.transport.tor
 
+import net.wault.testing.JvmTestLauncher
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
@@ -20,18 +21,16 @@ class EmbeddedTorOnionKeyLifecycleTest {
 
     private fun <T> withFakeTor(action: (File, () -> TorLayout) -> T): T {
         val root = Files.createTempDirectory("embedded-tor-test").toFile()
+        val before = JvmTestLauncher.descendants()
         try {
             val torDir = File(root, "tor").apply { mkdirs() }
             val dataDir = File(torDir, "data").apply { mkdirs() }
-            val java = File(System.getProperty("java.home"), "bin/java").path
-            val classPath = System.getProperty("java.class.path").split(File.pathSeparator).joinToString(File.pathSeparator) { File(it).absolutePath }
-            val executable = File(torDir, "fake-tor").apply {
-                writeText("#!/bin/sh\nexec '$java' -cp '$classPath' ${FakeTorProcess::class.java.name} \"\$@\"\n")
-                setExecutable(true, true)
-            }
+            val executable = JvmTestLauncher.create(torDir, "fake-tor", FakeTorProcess::class.java)
             return action(root) { TorLayout(torDir, executable, dataDir, null, null) }
         } finally {
+            val leaked = JvmTestLauncher.leakedSince(before)
             root.deleteRecursively()
+            assertTrue(leaked.isEmpty(), "every Tor process the test started must be gone after its manager stopped: $leaked")
         }
     }
 
