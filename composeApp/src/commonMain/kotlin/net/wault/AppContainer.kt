@@ -86,6 +86,8 @@ class AppContainer(
             if (!vault.isInitialized()) {
                 vault.destroyKeyMaterial()
                 clearRows()
+                runCatching { wipeHooks.clearBiometric() }
+                runCatching { wipeHooks.destroyIdentity() }
             }
             val marker = db.waultDbQueries.getKv(PAIRING_COMMIT).executeAsOneOrNull()
             vault.recoverPairedDataKey(marker)
