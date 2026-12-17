@@ -148,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          for label in macOS Windows Linux; do
+          for label in Windows Linux; do
             folder="verified/wault-${label}"
             report="${folder}/core-release-packages.json"
             if [ ! -f "$report" ]; then
@@ -183,4 +183,4 @@ jobs:
             exit 1
           fi
 
-          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          python3 .github/scripts/release_assets.py upload "$GITHUB_REPOSITORY" "$TAG" verified/wault-Windows/core-release-packages.json verified/wault-Linux/core-release-packages.json -- dist/*
