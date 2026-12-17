@@ -35,6 +35,7 @@ import kotlin.test.assertTrue
 private val interruptionKdf = KdfParams(memoryKib = 1024, iterations = 1, parallelism = 1)
 private const val BIOMETRIC_STAND_IN = "synthetic-biometric.secret"
 private const val KEY_COPY_PREFIX = ".wault-meta-"
+private const val ACCESS_STAGE = "key-file-access-"
 
 private fun interruptionDatabase() = object : DriverFactory {
     override fun create(path: String): SqlDriver {
@@ -59,6 +60,7 @@ object WipeInterruptionChild {
             File(markers, "reached-$stage").createNewFile()
             while (true) Thread.sleep(60_000)
         }
+        if (stage.startsWith(ACCESS_STAGE)) haltBeforeKeyFileAccess(root, stage.removePrefix(ACCESS_STAGE).toInt(), ::halt)
         val vault = FileVault(root, platformCrypto(), interruptionKdf, deleteFile = { file ->
             if (stage == "before-delete" && file.name.startsWith(KEY_COPY_PREFIX)) halt()
             file.delete()
@@ -74,6 +76,27 @@ object WipeInterruptionChild {
         if (stage == "before-workers-stop") container.transports.registerAll(listOf(HaltingTransport(::halt)))
         runBlocking { container.wipeAllData() }
         File(markers, "finished").createNewFile()
+    }
+
+    @Suppress("DEPRECATION", "removal")
+    private fun haltBeforeKeyFileAccess(root: File, target: Int, halt: () -> Nothing) {
+        val keyFileRoot = root.canonicalFile
+        val accesses = java.util.concurrent.atomic.AtomicInteger()
+        fun isKeyFile(path: String): Boolean {
+            val file = File(path).absoluteFile
+            val name = file.name
+            return file.parentFile?.canonicalFile == keyFileRoot &&
+                (name == "wault.vault" || name == "wault.pairing.pending" || name.startsWith(KEY_COPY_PREFIX))
+        }
+        System.setSecurityManager(object : SecurityManager() {
+            override fun checkPermission(perm: java.security.Permission) = Unit
+            override fun checkPermission(perm: java.security.Permission, context: Any?) = Unit
+            override fun checkWrite(file: String) = observe(file)
+            override fun checkDelete(file: String) = observe(file)
+            private fun observe(file: String) {
+                if (isKeyFile(file) && accesses.incrementAndGet() == target) halt()
+            }
+        })
     }
 
     private class HaltingTransport(private val halt: () -> Nothing) : TransportPlugin {
@@ -120,24 +143,32 @@ class WipeInterruptionTest {
     }
 
     private fun killDuring(root: File, stage: String) {
+        assertTrue(killIfReached(root, stage), "the wipe never reached $stage")
+    }
+
+    private fun killIfReached(root: File, stage: String): Boolean {
         val markers = newRoot()
         val java = File(System.getProperty("java.home"), if (JvmTestLauncher.isWindows) "bin/java.exe" else "bin/java").absolutePath
         val before = JvmTestLauncher.descendants()
-        val child = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), WipeInterruptionChild::class.java.name,
-            root.absolutePath, stage, markers.absolutePath)
+        val child = ProcessBuilder(java, "-Djava.security.manager=allow", "-cp", System.getProperty("java.class.path"),
+            WipeInterruptionChild::class.java.name, root.absolutePath, stage, markers.absolutePath)
             .redirectErrorStream(true)
             .redirectOutput(File(markers, "child.log"))
             .start()
+        val reached = File(markers, "reached-$stage")
+        val finished = File(markers, "finished")
         try {
             val deadline = System.currentTimeMillis() + 60_000
-            while (!File(markers, "reached-$stage").exists() && child.isAlive && System.currentTimeMillis() < deadline) Thread.sleep(20)
-            assertTrue(File(markers, "reached-$stage").exists(), "the wipe never reached $stage: ${File(markers, "child.log").readText().take(2_000)}")
+            while (!reached.exists() && !finished.exists() && child.isAlive && System.currentTimeMillis() < deadline) Thread.sleep(20)
+            assertTrue(reached.exists() || finished.exists(), "the wipe neither reached $stage nor finished: ${File(markers, "child.log").readText().take(2_000)}")
         } finally {
             child.destroyForcibly()
             assertTrue(child.waitFor(30, TimeUnit.SECONDS), "the interrupted wipe process must be gone")
         }
-        assertFalse(File(markers, "finished").exists(), "the wipe must have been cut short at $stage")
         assertTrue(JvmTestLauncher.leakedSince(before).isEmpty())
+        if (!reached.exists()) return false
+        assertFalse(finished.exists(), "the wipe must have been cut short at $stage")
+        return true
     }
 
     private fun countRows(target: AppContainer, table: String): Long {
@@ -215,6 +246,31 @@ class WipeInterruptionTest {
         killDuring(root, "before-workers-stop")
         assertFalse(File(root, "wault.vault").exists())
         assertFinishedOnNextStart(root, wrapped, "before-workers-stop")
+    }
+
+    @Test
+    fun `a process killed before any key file access leaves either the untouched vault or no key material before the next start`() {
+        var killPoints = 0
+        var access = 1
+        while (true) {
+            val (root, wrapped) = preparedVault()
+            if (!killIfReached(root, ACCESS_STAGE + access)) break
+            killPoints++
+            val original = File(root, "wault.vault")
+            val untouched = original.isFile && original.readText().contains(wrapped)
+            if (untouched) {
+                assertFalse(root.walkTopDown().filter { it.isFile && it != original }
+                    .any { runCatching { it.readBytes().toString(Charsets.ISO_8859_1).contains(wrapped) }.getOrDefault(false) },
+                    "access $access: the wrapped data key must not exist outside the untouched vault file")
+                assertEquals(UnlockOutcome.Success, vaultIn(root).unlock(password), "access $access: a wipe that never began must leave the vault usable")
+            } else {
+                assertFalse(anyFileContains(root, wrapped), "access $access: the wrapped data key survives on disk before the next start")
+                assertFinishedOnNextStart(root, wrapped, "access $access")
+            }
+            access++
+        }
+        println("WIPE_KILL_POINTS key-file-accesses=$killPoints")
+        assertTrue(killPoints >= 3, "the wipe touched the key files only $killPoints times")
     }
 
     @Test
