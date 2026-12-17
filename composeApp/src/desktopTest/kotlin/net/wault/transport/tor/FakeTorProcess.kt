@@ -19,10 +19,20 @@ object FakeTorProcess {
     const val SILENT_CONTROL = "--fake-tor-silent-control"
     const val NO_CONTROL_PORT = "--fake-tor-no-control-port"
     const val EXIT_BEFORE_CONTROL = "--fake-tor-exit-before-control"
+    const val STAGE_CONTROL = "control"
+    const val STAGE_BOOTSTRAP = "bootstrap"
+    const val STAGE_ONION = "onion"
 
     private val random = SecureRandom()
     @Volatile private var stallBootstrap = false
     @Volatile private var silentControl = false
+    @Volatile private var stageDir: File? = null
+
+    fun reached(dataDir: File, stage: String): Boolean = File(dataDir, "fake-tor-reached-$stage").isFile
+
+    private fun mark(stage: String) {
+        stageDir?.let { runCatching { File(it, "fake-tor-reached-$stage").createNewFile() } }
+    }
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -31,6 +41,7 @@ object FakeTorProcess {
         val torrc = File(args[args.indexOf("-f") + 1]).readLines()
         val controlPort = torrc.first { it.startsWith("ControlPort ") }.substringAfterLast(':').toInt()
         val cookieFile = File(torrc.first { it.startsWith("CookieAuthFile ") }.substringAfter(' '))
+        stageDir = cookieFile.parentFile
         JvmTestLauncher.exitWithParent()
         if (NO_CONTROL_PORT in args || EXIT_BEFORE_CONTROL in args) {
             cookieFile.writeBytes(ByteArray(32).also(random::nextBytes))
@@ -68,8 +79,12 @@ object FakeTorProcess {
         }
         while (true) {
             val command = reader.readLine() ?: return
+            if (command == "GETINFO status/bootstrap-phase" && !silentControl) mark(STAGE_BOOTSTRAP)
             when {
-                command.startsWith("AUTHENTICATE") -> reply("250 OK")
+                command.startsWith("AUTHENTICATE") -> {
+                    mark(STAGE_CONTROL)
+                    reply("250 OK")
+                }
                 silentControl -> Unit
                 command == "GETINFO status/bootstrap-phase" && stallBootstrap ->
                     reply("250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=5 TAG=conn SUMMARY=\"Connecting to a relay\"", "250 OK")
@@ -77,6 +92,7 @@ object FakeTorProcess {
                     reply("250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY=\"Done\"", "250 OK")
                 command.startsWith("SETEVENTS") -> reply("250 OK")
                 command.startsWith("ADD_ONION ") -> {
+                    mark(STAGE_ONION)
                     val keyArgument = command.split(' ')[1]
                     val generated = keyArgument == "NEW:ED25519-V3"
                     val key = if (generated) "ED25519-V3:" + Base64.getEncoder().encodeToString(ByteArray(64).also(random::nextBytes)) else keyArgument

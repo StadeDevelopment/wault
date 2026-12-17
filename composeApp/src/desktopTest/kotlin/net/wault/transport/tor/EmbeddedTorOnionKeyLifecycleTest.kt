@@ -50,6 +50,7 @@ class EmbeddedTorOnionKeyLifecycleTest {
                     assertTrue(key.isFile)
                     assertFalse(String(key.readBytes(), Charsets.ISO_8859_1).contains("ED25519-V3"))
                     val stored = key.readBytes()
+                    assertTrue(FakeTorProcess.reached(File(root, "tor/data"), FakeTorProcess.STAGE_ONION))
                     first.shutdown()
                     assertFalse(first.isAlive())
 
@@ -73,6 +74,7 @@ class EmbeddedTorOnionKeyLifecycleTest {
                 withTimeout(60_000) {
                     val failing = manager(root, layout, publication, SealFailure())
                     assertFailsWith<java.io.IOException> { failing.ensureReady(0, TorBridgeConfig()) }
+                    assertTrue(FakeTorProcess.reached(File(root, "tor/data"), FakeTorProcess.STAGE_ONION))
                     assertFalse(failing.isAlive())
                     assertIs<TorStatus.Failed>(failing.statusFlow.value)
                     assertFalse(File(root, "tor/onion.key").exists())
@@ -97,6 +99,8 @@ class EmbeddedTorOnionKeyLifecycleTest {
                     key.writeBytes("corrupt".toByteArray())
                     val failing = manager(root, layout, publication, SyntheticReversibleProtection())
                     assertFailsWith<IllegalStateException> { failing.ensureReady(0, TorBridgeConfig()) }
+                    assertTrue(FakeTorProcess.reached(File(root, "tor/data"), FakeTorProcess.STAGE_BOOTSTRAP))
+                    assertFalse(FakeTorProcess.reached(File(root, "tor/data"), FakeTorProcess.STAGE_ONION))
                     assertFalse(failing.isAlive())
                     assertIs<TorStatus.Failed>(failing.statusFlow.value)
                     assertEquals("corrupt", key.readText())

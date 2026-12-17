@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import net.wault.testing.JvmTestLauncher
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class EmbeddedTorBootstrapCancellationTest {
@@ -44,6 +45,12 @@ class EmbeddedTorBootstrapCancellationTest {
         withTimeout(30_000) { manager.statusFlow.first { it is TorStatus.Bootstrapping } }
     }
 
+    private suspend fun awaitStage(root: File, stage: String) {
+        withTimeout(30_000) { while (!FakeTorProcess.reached(dataDir(root), stage)) delay(50) }
+    }
+
+    private fun dataDir(root: File) = File(root, "tor/data")
+
     private fun elapsed(block: () -> Unit): Long {
         val start = System.nanoTime()
         block()
@@ -55,6 +62,7 @@ class EmbeddedTorBootstrapCancellationTest {
         runBlocking {
             val boot = async(Dispatchers.Default) { manager.ensureReady(0, TorBridgeConfig()) }
             awaitBootstrapping(manager)
+            awaitStage(root, FakeTorProcess.STAGE_BOOTSTRAP)
             val cancelMillis = elapsed { runBlocking { boot.cancelAndJoin() } }
             val shutdownMillis = elapsed { runBlocking { manager.shutdown() } }
             assertTrue(cancelMillis < limitMillis, "a stalled bootstrap held its caller for $cancelMillis ms")
@@ -73,7 +81,8 @@ class EmbeddedTorBootstrapCancellationTest {
                 runCatching { manager.ensureReady(0, TorBridgeConfig()) }
             }
             started.await()
-            Thread.sleep(2_500)
+            awaitStage(root, FakeTorProcess.STAGE_CONTROL)
+            Thread.sleep(1_000)
             val cancelMillis = elapsed { runBlocking { boot.cancelAndJoin() } }
             val shutdownMillis = elapsed { runBlocking { manager.shutdown() } }
             assertTrue(cancelMillis < limitMillis, "a silent control port held its caller for $cancelMillis ms")
@@ -84,10 +93,11 @@ class EmbeddedTorBootstrapCancellationTest {
     }
 
     @Test
-    fun shutdownDoesNotWaitForABootstrapThatNeverCompletes() = withStalledTor(FakeTorProcess.STALL_BOOTSTRAP) { manager, _ ->
+    fun shutdownDoesNotWaitForABootstrapThatNeverCompletes() = withStalledTor(FakeTorProcess.STALL_BOOTSTRAP) { manager, root ->
         runBlocking {
             val boot = async(Dispatchers.Default) { runCatching { manager.ensureReady(0, TorBridgeConfig()) } }
             awaitBootstrapping(manager)
+            awaitStage(root, FakeTorProcess.STAGE_BOOTSTRAP)
             val shutdownMillis = elapsed { runBlocking { manager.shutdown() } }
             val outcome = withTimeout(limitMillis) { boot.await() }
             assertTrue(shutdownMillis < limitMillis, "shutdown waited $shutdownMillis ms for a stalled bootstrap")
@@ -108,15 +118,17 @@ class EmbeddedTorBootstrapCancellationTest {
             assertTrue(shutdownMillis < limitMillis, "shutdown waited $shutdownMillis ms for a control port that never opened")
             assertTrue(outcome.isFailure, "a bootstrap interrupted by shutdown must fail rather than report Tor as ready")
             assertTrue(!manager.isAlive(), "the Tor process must be stopped")
+            assertFalse(FakeTorProcess.reached(dataDir(root), FakeTorProcess.STAGE_CONTROL), "no control connection may exist without a control port")
         }
     }
 
     @Test
-    fun aTorProcessThatExitsBeforeItsControlPortOpensFailsTheBootstrapPromptly() = withStalledTor(FakeTorProcess.EXIT_BEFORE_CONTROL) { manager, _ ->
+    fun aTorProcessThatExitsBeforeItsControlPortOpensFailsTheBootstrapPromptly() = withStalledTor(FakeTorProcess.EXIT_BEFORE_CONTROL) { manager, root ->
         runBlocking {
             val bootMillis = elapsed { runBlocking { runCatching { manager.ensureReady(0, TorBridgeConfig()) }.also { assertTrue(it.isFailure, "a Tor process that exited must not be reported as ready") } } }
             assertTrue(bootMillis < 10_000, "a bootstrap kept waiting $bootMillis ms for a Tor process that had already exited")
             assertTrue(!manager.isAlive(), "the Tor process must be stopped")
+            assertFalse(FakeTorProcess.reached(dataDir(root), FakeTorProcess.STAGE_CONTROL), "no control connection may exist after Tor exited")
         }
     }
 
