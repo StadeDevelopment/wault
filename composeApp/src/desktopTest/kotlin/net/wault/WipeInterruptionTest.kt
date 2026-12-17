@@ -2,9 +2,9 @@ package net.wault
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import net.wault.crypto.KdfParams
 import net.wault.crypto.platformCrypto
+import net.wault.db.ClosingSqliteDriver
 import net.wault.db.DriverFactory
 import net.wault.db.WaultDb
 import net.wault.item.ItemContent
@@ -40,7 +40,7 @@ private const val ACCESS_STAGE = "key-file-access-"
 private fun interruptionDatabase() = object : DriverFactory {
     override fun create(path: String): SqlDriver {
         val fresh = !File(path).exists()
-        return JdbcSqliteDriver("jdbc:sqlite:$path").also { if (fresh) WaultDb.Schema.create(it) }
+        return ClosingSqliteDriver("jdbc:sqlite:$path").also { if (fresh) WaultDb.Schema.create(it) }
     }
 }
 
