@@ -48,16 +48,16 @@ internal class ClosingSqliteDriver(
         connection.close()
     }
 
-    override fun beginTransaction(connection: Connection) {
-        connection.prepareStatement("BEGIN TRANSACTION").use { it.execute() }
+    override fun Connection.beginTransaction() {
+        prepareStatement("BEGIN TRANSACTION").use { it.execute() }
     }
 
-    override fun endTransaction(connection: Connection) {
-        connection.prepareStatement("END TRANSACTION").use { it.execute() }
+    override fun Connection.endTransaction() {
+        prepareStatement("END TRANSACTION").use { it.execute() }
     }
 
-    override fun rollbackTransaction(connection: Connection) {
-        connection.prepareStatement("ROLLBACK TRANSACTION").use { it.execute() }
+    override fun Connection.rollbackTransaction() {
+        prepareStatement("ROLLBACK TRANSACTION").use { it.execute() }
     }
 
     override fun close() {
