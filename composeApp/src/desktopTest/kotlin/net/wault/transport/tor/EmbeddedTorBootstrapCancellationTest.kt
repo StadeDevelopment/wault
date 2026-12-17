@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import net.wault.testing.JvmTestLauncher
+import net.wault.transport.LoopbackTestPorts
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -31,7 +32,8 @@ class EmbeddedTorBootstrapCancellationTest {
                 root,
                 layoutProvider = { TorLayout(torDir, executable, dataDir, null, null) },
                 pidProvider = { 0L },
-                onionKeyPublication = OnionKeyPublication.forRuntime()
+                onionKeyPublication = OnionKeyPublication.forRuntime(),
+                portProvider = LoopbackTestPorts::tor
             )
             return action(manager, root)
         } finally {
