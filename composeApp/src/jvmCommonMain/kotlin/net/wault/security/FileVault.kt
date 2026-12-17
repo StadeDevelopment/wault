@@ -22,6 +22,7 @@ private const val KEK_LEN = 32
 private const val RECOVERY_LEN = 20
 private const val LOCKOUT_THRESHOLD = 5
 private const val KEY_COPY_PREFIX = ".wault-meta-"
+private const val SINGLE_WRITE_LIMIT = 1L shl 20
 private const val KEY_COPY_SUFFIX = ".tmp"
 private val VERIFIER_PLAINTEXT = "WAULT-VERIFY-01".encodeToByteArray()
 private val DURESS_PLAINTEXT = "WAULT-DURESS-01".encodeToByteArray()
@@ -562,9 +563,10 @@ class FileVault(
     override fun destroyKeyMaterial(): KeyMaterialDestruction = synchronized(lock) {
         lock()
         cached = null
-        val copies = listOf(metaFile, stagedPairing).filter { it.exists() }.map { moveAside(it) } + keyCopies()
-        val unreadable = copies.distinct().map { overwrite(it) }
-        copies.distinct().forEach { runCatching { if (it.exists()) deleteFile(it) } }
+        val primaries = listOf(metaFile, stagedPairing).filter { it.exists() }
+        val unreadable = (primaries + keyCopies()).distinct().map { overwrite(it) }
+        val copies = (primaries.map { moveAside(it) } + keyCopies()).distinct()
+        copies.forEach { runCatching { if (it.exists()) deleteFile(it) } }
         syncDirectory()
         val primaryGone = !metaFile.exists() && !stagedPairing.exists()
         val leftoversUnreadable = keyCopies().all { holdsOnlyZeros(it) }
@@ -593,7 +595,7 @@ class FileVault(
         if (!file.exists()) return true
         runCatching {
             RandomAccessFile(file, "rw").use { raf ->
-                val zeros = ByteArray(4096)
+                val zeros = ByteArray(minOf(raf.length(), SINGLE_WRITE_LIMIT).toInt())
                 var remaining = raf.length()
                 raf.seek(0)
                 while (remaining > 0) {
