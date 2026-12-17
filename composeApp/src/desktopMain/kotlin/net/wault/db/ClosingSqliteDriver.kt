@@ -5,12 +5,14 @@ import app.cash.sqldelight.driver.jdbc.ConnectionManager
 import app.cash.sqldelight.driver.jdbc.JdbcDriver
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.SQLException
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 
 internal class ClosingSqliteDriver(
     private val url: String,
-    private val properties: Properties = Properties()
+    private val properties: Properties = Properties(),
+    private val connect: (String, Properties) -> Connection = DriverManager::getConnection
 ) : JdbcDriver() {
     private val transactions = ThreadLocal<ConnectionManager.Transaction>()
     private val threadConnections = ThreadLocal<Connection>()
@@ -29,7 +31,7 @@ internal class ClosingSqliteDriver(
     override fun getConnection(): Connection {
         check(!closed) { "database driver is closed" }
         threadConnections.get()?.takeIf { !it.isClosed }?.let { return it }
-        val connection = DriverManager.getConnection(url, properties)
+        val connection = connect(url, properties)
         openConnections.add(connection)
         if (closed) {
             openConnections.remove(connection)
@@ -41,11 +43,11 @@ internal class ClosingSqliteDriver(
     }
 
     override fun closeConnection(connection: Connection) {
-        check(threadConnections.get() == connection) { "connection does not belong to this thread" }
+        check(threadConnections.get() === connection) { "connection does not belong to this thread" }
         if (transaction != null) return
         threadConnections.remove()
-        openConnections.remove(connection)
         connection.close()
+        openConnections.remove(connection)
     }
 
     override fun Connection.beginTransaction() {
@@ -63,9 +65,20 @@ internal class ClosingSqliteDriver(
     override fun close() {
         closed = true
         threadConnections.remove()
-        val remaining = openConnections.toList()
-        openConnections.removeAll(remaining.toSet())
-        remaining.forEach { runCatching { it.close() } }
+        val failures = mutableListOf<Exception>()
+        for (connection in openConnections.toList()) {
+            try {
+                connection.close()
+                openConnections.remove(connection)
+            } catch (failure: Exception) {
+                failures.add(failure)
+            }
+        }
+        if (failures.isNotEmpty()) {
+            throw SQLException("${failures.size} database connection(s) could not be closed", failures.first()).also { error ->
+                failures.drop(1).forEach(error::addSuppressed)
+            }
+        }
     }
 
     internal fun openConnectionCount(): Int = openConnections.count { !it.isClosed }
