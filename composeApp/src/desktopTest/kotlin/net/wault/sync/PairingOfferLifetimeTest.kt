@@ -1,5 +1,6 @@
 package net.wault.sync
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -178,20 +179,23 @@ class PairingOfferLifetimeTest {
             val response = guest.pairing.createOffer(offer.vaultId, guest.devices.localDevice(), null, null)
             val (left, right) = connectedPipes()
             val pending = async { accept(left) }
-            var prompted = false
+            val shown = CompletableDeferred<String>()
+            val hostSubmitted = CompletableDeferred<Unit>()
             val remote = async {
                 PairingProtocol(guest.pairing, guest.devices, guest.vault)
-                    .join(right, offer, response, "synthetic guest") {
-                        prompted = true
+                    .join(right, offer, response, "synthetic guest") { code ->
+                        shown.complete(code)
+                        hostSubmitted.await()
                         false
                     }
             }
-            controller.state.first { it is PairingState.Confirming || it is PairingState.Error }
-            assertTrue(controller.state.value is PairingState.Confirming)
-            controller.confirm(hostAccepts)
+            controller.state.first { it is PairingState.EnteringCode || it is PairingState.Error }
+            assertTrue(controller.state.value is PairingState.EnteringCode)
+            controller.submitCode(if (hostAccepts) shown.await() else null)
+            if (hostAccepts) hostSubmitted.complete(Unit)
             pending.await()
             assertEquals(if (hostAccepts) PairingOutcome.Declined else PairingOutcome.PeerDeclined, remote.await())
-            assertEquals(hostAccepts, prompted)
+            assertTrue(shown.isCompleted)
             verifySpent(host, controller, previous, accept,
                 if (hostAccepts) "the other device declined" else "you declined the pairing")
         } finally {

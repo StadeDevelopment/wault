@@ -154,11 +154,18 @@ object EnglishStrings : AppStrings() {
     override val pairDevice = "Pair a device"
     override val pairShowQr = "Show pairing code"
     override val pairScanQr = "Scan pairing code"
-    override val pairVerifyTitle = "Do these numbers match?"
+    override val pairVerifyTitle = "Enter this code on your other device"
     override fun pairVerifyBody(code: String) =
-        "Both devices should be showing $code. If they differ, someone is between you — stop now."
-    override val pairConfirmMatch = "They match"
-    override val pairMismatch = "They do not match"
+        "Type it into the device that showed the pairing code. Approve here only if you started this pairing yourself. Do not share this code with anyone."
+    override val pairConfirmMatch = "Approve"
+    override val pairMismatch = "Cancel"
+    override val pairEnterCodeTitle = "Enter the code from your other device"
+    override val pairEnterCodeBody =
+        "Your other device now shows a 16-character code. Type it here. If no code appears there, cancel and update both devices to Wault 27."
+    override val pairEnterCodeLabel = "Code from the other device"
+    override fun pairEnterCodeRejected(attemptsLeft: Int) =
+        if (attemptsLeft == 1) "That code does not match. 1 attempt left." else "That code does not match. $attemptsLeft attempts left."
+    override val pairEnterCodeVerify = "Verify"
     override val revokeDevice = "Revoke"
     override val revokeDeviceBody = "This device stops receiving your vault. Rotate anything it already holds."
     override fun lastSynced(formatted: String) = "Last synced $formatted"

@@ -43,12 +43,13 @@ class RekeySyncTest {
         val vaultId = checkNotNull(host.vault.vaultId())
         val hostOffer = host.pairing.createOffer(vaultId, host.devices.localDevice(), null, null)
         val joinerOffer = joiner.pairing.createOffer(vaultId, joiner.devices.localDevice(), null, null)
+        val relay = PairingCodeRelay()
         val (a, b) = connectedPipes()
         val outcomes = listOf(
-            scope.async { PairingProtocol(host.pairing, host.devices, host.vault).host(a, hostOffer) { true } },
+            scope.async { PairingProtocol(host.pairing, host.devices, host.vault).host(a, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
             scope.async {
                 PairingProtocol(joiner.pairing, joiner.devices, joiner.vault)
-                    .join(b, hostOffer, joinerOffer, "master password for ${joiner.label}") { true }
+                    .join(b, hostOffer, joinerOffer, "master password for ${joiner.label}", relay.joinerApproves)
             }
         ).awaitAll()
         assertTrue(outcomes.all { it is PairingOutcome.Paired })

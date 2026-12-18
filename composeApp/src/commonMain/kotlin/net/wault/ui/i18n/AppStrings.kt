@@ -147,6 +147,11 @@ abstract class AppStrings {
     abstract fun pairVerifyBody(code: String): String
     abstract val pairConfirmMatch: String
     abstract val pairMismatch: String
+    abstract val pairEnterCodeTitle: String
+    abstract val pairEnterCodeBody: String
+    abstract val pairEnterCodeLabel: String
+    abstract fun pairEnterCodeRejected(attemptsLeft: Int): String
+    abstract val pairEnterCodeVerify: String
     abstract val revokeDevice: String
     abstract val revokeDeviceBody: String
     abstract fun lastSynced(formatted: String): String

@@ -54,11 +54,12 @@ class PairingProtocolTest {
         val hostOffer = offerFor(host, vaultId)
         val joinerOffer = offerFor(joiner, vaultId)
 
+        val relay = PairingCodeRelay()
         val (hostPipe, joinerPipe) = connectedPipes()
         val outcomes = listOf(
-            async { protocolFor(host).host(hostPipe, hostOffer) { true } },
+            async { protocolFor(host).host(hostPipe, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
             async {
-                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner") { true }
+                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner", relay.joinerApproves)
             }
         ).awaitAll()
 
@@ -81,15 +82,16 @@ class PairingProtocolTest {
         var hostSas: String? = null
         var joinerSas: String? = null
 
+        val relay = PairingCodeRelay()
         val (hostPipe, joinerPipe) = connectedPipes()
         listOf(
-            async { protocolFor(host).host(hostPipe, hostOffer) { hostSas = it; true } },
+            async { protocolFor(host).host(hostPipe, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
             async {
-                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner") {
-                    joinerSas = it; true
-                }
+                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner", relay.joinerApproves)
             }
         ).awaitAll()
+        hostSas = relay.hostEntered
+        joinerSas = relay.joinerShown
 
         assertNotNull(hostSas)
         assertEquals(hostSas, joinerSas)
@@ -108,11 +110,12 @@ class PairingProtocolTest {
         val hostOffer = offerFor(host, vaultId)
         val joinerOffer = offerFor(joiner, vaultId)
 
+        val relay = PairingCodeRelay()
         val (hostPipe, joinerPipe) = connectedPipes()
         listOf(
-            async { protocolFor(host).host(hostPipe, hostOffer) { true } },
+            async { protocolFor(host).host(hostPipe, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
             async {
-                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner") { true }
+                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner", relay.joinerApproves)
             }
         ).awaitAll()
 
@@ -138,11 +141,12 @@ class PairingProtocolTest {
         val hostOffer = offerFor(host, vaultId)
         val joinerOffer = offerFor(joiner, vaultId)
 
+        val relay = PairingCodeRelay()
         val (hostPipe, joinerPipe) = connectedPipes()
         val outcomes = listOf(
-            async { protocolFor(host).host(hostPipe, hostOffer) { false } },
+            async { protocolFor(host).host(hostPipe, hostOffer) { null } },
             async {
-                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner") { true }
+                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner", relay.joinerApproves)
             }
         ).awaitAll()
 
@@ -160,11 +164,12 @@ class PairingProtocolTest {
         val hostOffer = offerFor(host, vaultId)
         val joinerOffer = offerFor(joiner, vaultId)
 
+        val relay = PairingCodeRelay()
         val (hostPipe, joinerPipe) = connectedPipes()
         val outcomes = listOf(
-            async { protocolFor(host).host(hostPipe, hostOffer) { true } },
+            async { protocolFor(host).host(hostPipe, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
             async {
-                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner") { false }
+                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner", relay.joinerDecides(false))
             }
         ).awaitAll()
 
@@ -188,25 +193,27 @@ class PairingProtocolTest {
         var honestSas: String? = null
         var attackedSas: String? = null
 
+        val relay = PairingCodeRelay()
         val (hostPipe, joinerPipe) = connectedPipes()
         listOf(
-            async { protocolFor(host).host(hostPipe, hostOffer) { honestSas = it; true } },
+            async { protocolFor(host).host(hostPipe, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
             async {
-                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner") { true }
+                protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner", relay.joinerApproves)
             }
         ).awaitAll()
 
+        honestSas = relay.joinerShown
+        val impostorRelay = PairingCodeRelay()
         val (impostorPipe, victimPipe) = connectedPipes()
         val victim = newNode("victim", this, withVault = false)
         val victimOffer = offerFor(victim, vaultId)
         listOf(
-            async { protocolFor(impostor).host(impostorPipe, impostorOffer) { true } },
+            async { protocolFor(impostor).host(impostorPipe, impostorOffer, enterJoinerCode = impostorRelay.hostEntersShownCode) },
             async {
-                protocolFor(victim).join(victimPipe, impostorOffer, victimOffer, "master password for victim") {
-                    attackedSas = it; true
-                }
+                protocolFor(victim).join(victimPipe, impostorOffer, victimOffer, "master password for victim", impostorRelay.joinerApproves)
             }
         ).awaitAll()
+        attackedSas = impostorRelay.joinerShown
 
         assertNotNull(honestSas)
         assertNotNull(attackedSas)
@@ -220,8 +227,8 @@ class PairingProtocolTest {
 
         val (a, b) = connectedPipes()
         val outcomes = listOf(
-            async { protocolFor(node).host(a, offer) { true } },
-            async { protocolFor(node).join(b, offer, offer, "master password for solo") { true } }
+            async { protocolFor(node).host(a, offer) { error("a device paired with itself must not reach code entry") } },
+            async { protocolFor(node).join(b, offer, offer, "master password for solo") { error("a device paired with itself must not show a code") } }
         ).awaitAll()
 
         assertTrue(outcomes.any { it is PairingOutcome.Failed })
@@ -251,10 +258,11 @@ class PairingProtocolTest {
         val vaultId = host.vault.vaultId()!!
         val hostOffer = offerFor(host, vaultId)
         val joinerOffer = offerFor(joiner, vaultId)
+        val relay = PairingCodeRelay()
         val (hostPipe, joinerPipe) = connectedPipes()
         val outcomes = listOf(
-            async { protocolFor(host).host(hostPipe, hostOffer) { true } },
-            async { protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner") { true } }
+            async { protocolFor(host).host(hostPipe, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
+            async { protocolFor(joiner).join(joinerPipe, hostOffer, joinerOffer, "master password for joiner", relay.joinerApproves) }
         ).awaitAll()
         assertTrue(outcomes.all { it is PairingOutcome.Paired })
         val frame = assertNotNull(host.sessions.seal(joiner.deviceId, byteArrayOf(7)))
@@ -276,6 +284,7 @@ class PairingProtocolTest {
         joiner.items.delete(item.id)
         assertTrue(joiner.items.items.value.isEmpty())
         val before = joiner.vault.withDataKey { it.copyOf() }
+        val relay = PairingCodeRelay()
         val (hostPipe, joinerPipe) = connectedPipes()
         val outcome = protocolFor(joiner).join(
             joinerPipe, offerFor(host, vaultId), offerFor(joiner, vaultId), "master password for joiner"
@@ -303,10 +312,11 @@ class PairingProtocolTest {
         val vaultId = host.vault.vaultId()!!
         val hostOffer = offerFor(host, vaultId)
         val joinerOffer = offerFor(joiner, vaultId)
+        val relay = PairingCodeRelay()
         val (a, b) = connectedPipes()
         val outcomes = listOf(
-            async { protocolFor(host).host(a, hostOffer) { true } },
-            async { protocolFor(joiner).join(b, hostOffer, joinerOffer, null) { true } }
+            async { protocolFor(host).host(a, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
+            async { protocolFor(joiner).join(b, hostOffer, joinerOffer, null, relay.joinerApproves) }
         ).awaitAll()
         assertTrue(outcomes.all { it is PairingOutcome.Paired })
         assertTrue(host.devices.peer(joinerId)?.pqRequired == true)

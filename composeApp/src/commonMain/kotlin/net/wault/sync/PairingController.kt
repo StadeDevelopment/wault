@@ -23,6 +23,7 @@ sealed interface PairingState {
     data class Showing(val payload: String) : PairingState
     data object Connecting : PairingState
     data class Confirming(val shortAuthString: String) : PairingState
+    data class EnteringCode(val attemptsLeft: Int, val previousRejected: Boolean) : PairingState
     data object Working : PairingState
     data class Done(val label: String) : PairingState
     data class Error(val reason: String) : PairingState
@@ -41,6 +42,7 @@ class PairingController(
     val state: StateFlow<PairingState> = _state.asStateFlow()
 
     private var confirmation: CompletableDeferred<Boolean>? = null
+    private var codeEntry: CompletableDeferred<String?>? = null
     private val lock = Any()
     private var active: Any? = null
 
@@ -69,6 +71,9 @@ class PairingController(
         val pending = confirmation
         confirmation = null
         pending?.complete(false)
+        val entry = codeEntry
+        codeEntry = null
+        entry?.complete(null)
     }
 
     private fun finish(attempt: Any, state: PairingState) = withPairingLock(lock) {
@@ -124,7 +129,7 @@ class PairingController(
                     }
                 }
                 val outcome = try {
-                    protocol.host(connection, offer, claim) { sas -> awaitConfirmation(attempt, sas) }
+                    protocol.host(connection, offer, claim) { prompt -> awaitCodeEntry(attempt, prompt) }
                 } catch (cancelled: CancellationException) {
                     if (claimed) finish(attempt, PairingState.Idle)
                     throw cancelled
@@ -190,6 +195,10 @@ class PairingController(
         withPairingLock(lock) { confirmation }?.complete(accepted)
     }
 
+    fun submitCode(code: String?) {
+        withPairingLock(lock) { codeEntry }?.complete(code)
+    }
+
     fun cancel() = withPairingLock(lock) {
         clear()
         _state.value = PairingState.Idle
@@ -216,6 +225,26 @@ class PairingController(
                 confirmation = null
                 if (accepted) _state.value = PairingState.Working
                 accepted
+            }
+        }
+    }
+
+    private suspend fun awaitCodeEntry(attempt: Any, prompt: PairingCodePrompt): String? {
+        val deferred = CompletableDeferred<String?>()
+        withPairingLock(lock) {
+            if (active !== attempt) deferred.complete(null)
+            else {
+                codeEntry = deferred
+                _state.value = PairingState.EnteringCode(prompt.attemptsLeft, prompt.previousRejected)
+            }
+        }
+        val entered = deferred.await()
+        return withPairingLock(lock) {
+            if (active !== attempt || codeEntry !== deferred) null
+            else {
+                codeEntry = null
+                if (entered != null) _state.value = PairingState.Working
+                entered
             }
         }
     }

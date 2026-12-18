@@ -7,6 +7,9 @@ import net.wault.device.DeviceManager
 import net.wault.security.Vault
 import net.wault.transport.Connection
 import net.wault.transport.handshakeLinkBinding
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,6 +22,16 @@ internal const val LEGACY_PAIRING_HELLO = "WAULT-PAIR/1"
 internal const val PAIRING_UPDATE_REQUIRED = "WAULT-PAIR-UPDATE-REQUIRED"
 private const val STEP_TIMEOUT_MS = 30_000L
 private const val CONFIRM_TIMEOUT_MS = 180_000L
+const val PAIRING_CODE_ATTEMPTS = 3
+
+data class PairingCodePrompt(val attemptsLeft: Int, val previousRejected: Boolean)
+
+private sealed interface JoinerDecision {
+    data class Proceed(val proof: ByteArray) : JoinerDecision
+    data object Declined : JoinerDecision
+    data object PeerDeclined : JoinerDecision
+    data object TimedOut : JoinerDecision
+}
 
 @Serializable
 sealed interface PairingMessage {
@@ -70,7 +83,7 @@ class PairingProtocol(
         connection: Connection,
         myOffer: PairingOffer,
         admit: suspend () -> Boolean = { true },
-        confirm: suspend (String) -> Boolean
+        enterJoinerCode: suspend (PairingCodePrompt) -> String?
     ): PairingOutcome {
         val metadata = receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut
         val peer = pairing.decodeMetadata(metadata)
@@ -88,7 +101,7 @@ class PairingProtocol(
                 ?: return PairingOutcome.Failed("Invalid Wault v2 contribution")
             val result = exchange.finish(contribution)
             try {
-                val approved = confirm(result.comparisonCode())
+                val approved = verifyJoinerCode(result, enterJoinerCode)
                 result.decideLocalApproval(approved)
                 if (!approved) {
                     connection.send(declined)
@@ -158,13 +171,14 @@ class PairingProtocol(
             connection.send(HybridPairingWire.encodeContribution(contribution))
             val result = exchange.finish(hostContribution)
             try {
-                val proof = receive(connection, CONFIRM_TIMEOUT_MS) ?: return PairingOutcome.TimedOut
-                if (proof.contentEquals(declined)) return PairingOutcome.PeerDeclined
-                val approved = confirm(result.comparisonCode())
-                result.decideLocalApproval(approved)
-                if (!approved) {
-                    connection.send(declined)
-                    return PairingOutcome.Declined
+                val proof = when (val decision = decideAsJoiner(connection, result, confirm)) {
+                    is JoinerDecision.Proceed -> decision.proof
+                    JoinerDecision.Declined -> {
+                        connection.send(declined)
+                        return PairingOutcome.Declined
+                    }
+                    JoinerDecision.PeerDeclined -> return PairingOutcome.PeerDeclined
+                    JoinerDecision.TimedOut -> return PairingOutcome.TimedOut
                 }
                 if (!result.confirmPeer(proof)) return PairingOutcome.Failed("Peer confirmation failed")
                 val receipt = result.receipt(proof)
@@ -219,6 +233,59 @@ class PairingProtocol(
             exchange.abort()
         }
     }
+
+    private suspend fun verifyJoinerCode(
+        result: HybridPairingResult,
+        enterJoinerCode: suspend (PairingCodePrompt) -> String?
+    ): Boolean {
+        var rejected = false
+        for (attemptsLeft in PAIRING_CODE_ATTEMPTS downTo 1) {
+            val entered = enterJoinerCode(PairingCodePrompt(attemptsLeft, rejected)) ?: return false
+            if (result.matchesComparisonCode(entered)) return true
+            rejected = true
+        }
+        return false
+    }
+
+    private suspend fun decideAsJoiner(
+        connection: Connection,
+        result: HybridPairingResult,
+        confirm: suspend (String) -> Boolean
+    ): JoinerDecision = coroutineScope {
+        val hostProof = async { receive(connection, CONFIRM_TIMEOUT_MS) }
+        val local = async { confirm(result.comparisonCode()) }
+        val first = select<Any?> {
+            hostProof.onAwait { proof -> HostProofArrived(proof) }
+            local.onAwait { approved -> approved }
+        }
+        val proof: ByteArray?
+        val approved: Boolean
+        if (first is HostProofArrived) {
+            proof = first.proof
+            if (proof == null || proof.contentEquals(declined)) {
+                local.cancel()
+                return@coroutineScope if (proof == null) JoinerDecision.TimedOut else JoinerDecision.PeerDeclined
+            }
+            approved = local.await()
+        } else {
+            approved = first as Boolean
+            if (!approved) {
+                hostProof.cancel()
+                result.decideLocalApproval(false)
+                return@coroutineScope JoinerDecision.Declined
+            }
+            proof = hostProof.await()
+        }
+        result.decideLocalApproval(approved)
+        when {
+            !approved -> JoinerDecision.Declined
+            proof == null -> JoinerDecision.TimedOut
+            proof.contentEquals(declined) -> JoinerDecision.PeerDeclined
+            else -> JoinerDecision.Proceed(proof)
+        }
+    }
+
+    private class HostProofArrived(val proof: ByteArray?)
 
     private fun eligible(local: PairingOffer, peer: PairingOffer): Boolean =
         local.vaultId == peer.vaultId && local.deviceId != peer.deviceId &&

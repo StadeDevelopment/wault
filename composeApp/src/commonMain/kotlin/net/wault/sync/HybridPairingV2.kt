@@ -215,6 +215,19 @@ internal class HybridPairingResult(
         }
     }
 
+    fun matchesComparisonCode(entered: String): Boolean {
+        if (destroyed) return false
+        val normalized = entered.lowercase().filter { it in '0'..'9' || it in 'a'..'f' }
+        val expected = comparisonCode().encodeToByteArray()
+        val candidate = normalized.encodeToByteArray()
+        try {
+            return candidate.size == expected.size && crypto.constantTimeEquals(expected, candidate)
+        } finally {
+            expected.zero()
+            candidate.zero()
+        }
+    }
+
     fun decideLocalApproval(approved: Boolean) {
         check(!destroyed && !locallyApproved)
         if (approved) {

@@ -140,6 +140,51 @@ fun PairDeviceScreen(
                     }
                 }
 
+                is PairingState.EnteringCode -> {
+                    var entered by remember(current) { mutableStateOf("") }
+                    Text(strings.pairEnterCodeTitle, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        strings.pairEnterCodeBody,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = entered,
+                        onValueChange = { value -> entered = value.take(32) },
+                        label = { Text(strings.pairEnterCodeLabel) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (current.previousRejected) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            strings.pairEnterCodeRejected(current.attemptsLeft),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Spacer(Modifier.height(24.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { controller.submitCode(null) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text(strings.pairMismatch) }
+                        Button(
+                            onClick = { controller.submitCode(entered) },
+                            enabled = entered.count { it.isLetterOrDigit() } >= 16,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(strings.pairEnterCodeVerify) }
+                    }
+                }
+
                 PairingState.Connecting, PairingState.Working -> {
                     Spacer(Modifier.height(48.dp))
                     CircularProgressIndicator()
