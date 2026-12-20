@@ -68,6 +68,11 @@ jobs:
         shell: bash
         run: ${{ matrix.python }} .github/scripts/core_release_gate.py core stade-core build/core-release/core.json
 
+      - name: Check the macOS Keychain signing configuration
+        if: runner.os == 'macOS'
+        shell: bash
+        run: python3 .github/scripts/check_macos_keychain_signing.py config .
+
       - name: Grant execute permission for gradlew
         if: runner.os != 'Windows'
         run: chmod +x gradlew

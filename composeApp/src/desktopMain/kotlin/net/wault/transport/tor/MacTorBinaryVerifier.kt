@@ -17,17 +17,17 @@ internal object MacTorPins {
     private val macosAarch64 = listOf(
         MacTorPin(
             "tor/tor",
-            "7d5a89b6cec99aab47420040ad86dd5fd5174192e71b6c201b0b10170ba57ebb",
-            MacTorSigning.ADHOC_SIGN_UNSIGNED
+            "4dff5c07436c790db0f9ad1ad592db969afc4c638d5400d4d6b1e4ff5589ca46",
+            MacTorSigning.KEEP_EXISTING_SIGNATURE
         ),
         MacTorPin(
             "tor/libevent-2.1.7.dylib",
-            "6dde3faf59255b7cf0cc20d0b3cdf78622266fbf13c534300b8884c76d89b739",
-            MacTorSigning.ADHOC_SIGN_UNSIGNED
+            "1f460c70961abd268efe33334b71804c895ae2f52df1a6b58bf63dea86332f54",
+            MacTorSigning.KEEP_EXISTING_SIGNATURE
         ),
         MacTorPin(
             "tor/pluggable_transports/lyrebird",
-            "94f64abef19dc481f32e41f87ec5f999ad64f04e37ac779121533f1c5b42c9a1",
+            "dcf82524074e593f4d993c4f3df35c4f2bdde2603eeec6e740746c573622bf42",
             MacTorSigning.KEEP_EXISTING_SIGNATURE
         )
     )
