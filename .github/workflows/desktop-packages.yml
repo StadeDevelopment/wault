@@ -33,6 +33,10 @@ jobs:
             patterns: "*.deb *.rpm"
             python: python3
 
+    env:
+      GIT_CONFIG_COUNT: ${{ matrix.os == 'windows-latest' && '1' || '0' }}
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
