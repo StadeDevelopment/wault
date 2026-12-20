@@ -1,6 +1,7 @@
 package net.wault
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Window
@@ -14,6 +15,7 @@ import net.wault.security.installShutdownLock
 import net.wault.transport.platformTransports
 import net.wault.ui.WaultApp
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicReference
 
 private fun openContainer(vault: net.wault.security.Vault): AppContainer? = runCatching {
     AppContainer(
@@ -28,25 +30,30 @@ fun main() {
     application {
         val vault = createVault()
         val container = openContainer(vault)
+        val current = AtomicReference(container)
 
         installShutdownLock {
             runCatching { vault.lock() }
-            runCatching { runBlocking { container?.close() } }
+            runCatching { runBlocking { current.get()?.close() } }
         }
 
         Window(
             onCloseRequest = {
-                runCatching { runBlocking { container?.close() } }
+                runCatching { runBlocking { current.get()?.close() } }
                 exitApplication()
             },
             title = "Wault",
             icon = painterResource("wault_icon.png"),
             state = rememberWindowState(size = DpSize(420.dp, 780.dp))
         ) {
+            DisposableEffect(window) {
+                val watcher = DesktopLockWatcher(current = { current.get() }).install(window)
+                onDispose { watcher.close() }
+            }
             if (container == null) {
                 MaterialTheme { Text("Wault could not open its vault directory.") }
             } else {
-                WaultApp(container = container, rebuild = { openContainer(vault) })
+                WaultApp(container = container, rebuild = { openContainer(vault).also { current.set(it) } })
             }
         }
     }
