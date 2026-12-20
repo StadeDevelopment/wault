@@ -149,6 +149,7 @@ object EnglishStrings : AppStrings() {
     override fun autoLockMinutes(minutes: Int) = if (minutes == 1) "1 minute" else "$minutes minutes"
     override fun autoLockHours(hours: Int) = if (hours == 1) "1 hour" else "$hours hours"
 
+    override val vaultDirectoryUnavailable = "Wault could not open its vault directory."
     override val devicesTitle = "Devices"
     override val devicesEmpty = "This is the only device holding your vault"
     override val pairDevice = "Pair a device"

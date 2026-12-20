@@ -149,6 +149,7 @@ object TurkishStrings : AppStrings() {
     override fun autoLockMinutes(minutes: Int) = "$minutes dakika"
     override fun autoLockHours(hours: Int) = "$hours saat"
 
+    override val vaultDirectoryUnavailable = "Wault kasa dizinini açamadı."
     override val devicesTitle = "Cihazlar"
     override val devicesEmpty = "Kasanı tutan tek cihaz bu"
     override val pairDevice = "Cihaz eşle"

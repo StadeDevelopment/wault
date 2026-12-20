@@ -138,6 +138,7 @@ abstract class AppStrings {
     abstract fun autoLockMinutes(minutes: Int): String
     abstract fun autoLockHours(hours: Int): String
 
+    abstract val vaultDirectoryUnavailable: String
     abstract val devicesTitle: String
     abstract val devicesEmpty: String
     abstract val pairDevice: String

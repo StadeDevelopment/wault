@@ -2,6 +2,8 @@ package net.wault
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.DisposableEffect
+import net.wault.ui.i18n.getSystemLocale
+import net.wault.ui.i18n.localeToStrings
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Window
@@ -51,7 +53,7 @@ fun main() {
                 onDispose { watcher.close() }
             }
             if (container == null) {
-                MaterialTheme { Text("Wault could not open its vault directory.") }
+                MaterialTheme { Text(localeToStrings(getSystemLocale()).vaultDirectoryUnavailable) }
             } else {
                 WaultApp(container = container, rebuild = { openContainer(vault).also { current.set(it) } })
             }
