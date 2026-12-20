@@ -44,22 +44,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Check out the published Stade Core source
-        uses: actions/checkout@v4
-        with:
-          repository: StadeDevelopment/stade-core
-          ref: 21da6cfe459b8dffbc21d7d9aa261036820a5a00
-          path: stade-core
-          persist-credentials: false
-
-      - name: Install Rust 1.98.1
-        shell: bash
-        run: rustup toolchain install 1.98.1 --profile minimal --no-self-update
-
-      - name: Build and verify Stade Core
-        shell: bash
-        run: python3 .github/scripts/core_release_gate.py core stade-core build/core-release/core.json
-
       - name: Fetch the approved DMG and the verification DMG of the same commit
         shell: bash
         run: |
@@ -71,6 +55,10 @@ jobs:
           gh run download "$CI_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wault-macOS --dir ci
           CI_DMG="$(find ci -name '*.dmg' -print)"
           test "$(printf '%s\n' "$CI_DMG" | wc -l | tr -d ' ')" = "1"
+          gh run download "$CI_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wault-macOS-core-release-report --dir ci-core
+          python3 -c 'import hashlib,json,sys; report=json.load(open(sys.argv[1])); assert report["status"] == "PASS"; assert report["packages"][".dmg"]["sha256"] == hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest()' ci/core-release-packages.json "$CI_DMG"
+          mkdir -p build/core-release
+          cp ci-core/core.json build/core-release/core.json
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "CI_DMG=$CI_DMG" >> "$GITHUB_ENV"
 
