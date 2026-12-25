@@ -18,8 +18,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -174,6 +177,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
     val screen = nav.current
     var unlocked by remember { mutableStateOf(!container.credentialsPending && container.vault.isUnlocked()) }
     var barIntroPlayed by remember { mutableStateOf(false) }
+    var duressRemoved by remember { mutableStateOf(false) }
     var measuredBarHeight by remember { mutableStateOf(0.dp) }
 
     val lockRequested by container.lockRequested.collectAsState()
@@ -251,6 +255,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
                             container = container,
                             onUnlocked = { outcome ->
                                 if (outcome is UnlockOutcome.Success) {
+                                    duressRemoved = container.vault.takeDuressRemovalNotice()
                                     unlocked = true
                                     container.onUnlockedByUser()
                                     nav.resetTo(Screen.Vault)
@@ -374,5 +379,15 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
                     .navigationBarsPadding()
             )
         }
+    }
+
+    if (duressRemoved && unlocked) {
+        val strings = LocalStrings.current
+        AlertDialog(
+            onDismissRequest = { duressRemoved = false },
+            title = { Text(strings.duressRemovedTitle) },
+            text = { Text(strings.duressRemovedBody) },
+            confirmButton = { TextButton(onClick = { duressRemoved = false }) { Text(strings.close) } }
+        )
     }
 }

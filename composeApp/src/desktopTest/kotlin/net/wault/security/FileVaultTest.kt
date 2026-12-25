@@ -2,6 +2,9 @@ package net.wault.security
 
 import net.wault.crypto.KdfParams
 import net.wault.crypto.platformCrypto
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -122,5 +125,70 @@ class FileVaultTest {
 
         assertFalse(vault.isInitialized())
         assertFalse(vault.isUnlocked())
+    }
+
+    @Test
+    fun `the duress password cannot equal the master password`() {
+        val vault = newVault()
+        vault.setup("first password here")
+        assertFailsWith<DuressPasswordConflictException> { vault.setDuressPassword("first password here") }
+        assertFalse(vault.hasDuressPassword())
+        vault.lock()
+        assertEquals(UnlockOutcome.Success, vault.unlock("first password here"))
+    }
+
+    @Test
+    fun `an existing duress password survives a refused replacement`() {
+        val vault = newVault()
+        vault.setup("first password here")
+        vault.setDuressPassword("duress password here")
+        assertFailsWith<DuressPasswordConflictException> { vault.setDuressPassword("first password here") }
+        assertTrue(vault.isDuressPassword("duress password here"))
+    }
+
+    @Test
+    fun `the master password cannot be changed to the duress password`() {
+        val vault = newVault()
+        vault.setup("first password here")
+        vault.setDuressPassword("duress password here")
+        assertFailsWith<DuressPasswordConflictException> {
+            vault.changeMasterPassword("first password here", "duress password here")
+        }
+        assertFalse(vault.changeMasterPassword("not the current one", "duress password here"))
+        vault.lock()
+        assertEquals(UnlockOutcome.Success, vault.unlock("first password here"))
+        vault.lock()
+        assertEquals(UnlockOutcome.Duress, vault.unlock("duress password here"))
+    }
+
+    @Test
+    fun `a vault whose passwords were already equal opens and drops the duress entry`() {
+        val root = Files.createTempDirectory("wault-test").toFile()
+        fun open() = FileVault(root, platformCrypto(), FAST_KDF)
+        val vault = open()
+        vault.setup("first password here")
+        val key = vault.withDataKey { it.copyOf() }
+        vault.setDuressPassword("shared password here")
+        val duressMeta = Json.parseToJsonElement(java.io.File(vault.metaPath()).readText()).jsonObject
+        vault.clearDuressPassword()
+        assertTrue(vault.changeMasterPassword("first password here", "shared password here"))
+        val masterMeta = Json.parseToJsonElement(java.io.File(vault.metaPath()).readText()).jsonObject
+        val merged = JsonObject(
+            masterMeta + mapOf(
+                "duressKdf" to duressMeta.getValue("duressKdf"),
+                "duressVerifier" to duressMeta.getValue("duressVerifier")
+            )
+        )
+        java.io.File(vault.metaPath()).writeText(merged.toString())
+
+        val reopened = open()
+        assertTrue(reopened.hasDuressPassword())
+        assertTrue(reopened.isDuressPassword("shared password here"))
+        assertEquals(UnlockOutcome.Success, reopened.unlock("shared password here"))
+        assertContentEquals(key, reopened.withDataKey { it.copyOf() })
+        assertFalse(reopened.hasDuressPassword())
+        assertTrue(reopened.takeDuressRemovalNotice())
+        assertFalse(reopened.takeDuressRemovalNotice())
+        assertFalse(open().hasDuressPassword())
     }
 }

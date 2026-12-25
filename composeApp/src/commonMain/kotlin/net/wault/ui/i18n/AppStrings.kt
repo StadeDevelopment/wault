@@ -209,6 +209,10 @@ abstract class AppStrings {
     abstract val duressPasswordLabel: String
     abstract val duressPasswordWarning: String
     abstract val wrongCurrentPassword: String
+    abstract val duressIsMasterPassword: String
+    abstract val masterIsDuressPassword: String
+    abstract val duressRemovedTitle: String
+    abstract val duressRemovedBody: String
     abstract val changed: String
     abstract val settingsAutoLockBody: String
 

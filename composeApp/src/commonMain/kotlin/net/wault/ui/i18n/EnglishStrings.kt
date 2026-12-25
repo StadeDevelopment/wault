@@ -223,6 +223,10 @@ object EnglishStrings : AppStrings() {
     override val duressPasswordLabel = "Duress password"
     override val duressPasswordWarning = "This must be different from your master password. There is no confirmation prompt when it is used."
     override val wrongCurrentPassword = "That is not your current master password"
+    override val duressIsMasterPassword = "The duress password must be different from your master password"
+    override val masterIsDuressPassword = "This is your duress password. Choose a different master password"
+    override val duressRemovedTitle = "Duress password removed"
+    override val duressRemovedBody = "It was the same as your master password, so a normal unlock could have destroyed this vault. Set a different one in Settings if you still need it."
     override val changed = "Changed"
     override val settingsAutoLockBody = "Lock the vault after leaving the app"
 

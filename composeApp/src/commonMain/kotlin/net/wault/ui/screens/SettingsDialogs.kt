@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import net.wault.AppContainer
 import net.wault.security.BiometricEnrollOutcome
+import net.wault.security.DuressPasswordConflictException
 import net.wault.security.enrollBiometricUnlock
 import net.wault.ui.components.PasswordField
 import net.wault.ui.i18n.LocalStrings
@@ -133,6 +134,8 @@ internal fun ChangeMasterPasswordDialog(
                             container.secrets.changeMasterPassword(oldValue, newValue)
                         } ?: return@launch
                         if (changed) onDismiss() else error = strings.wrongCurrentPassword
+                    } catch (_: DuressPasswordConflictException) {
+                        error = strings.masterIsDuressPassword
                     } finally {
                         busy = false
                     }
@@ -194,6 +197,9 @@ internal fun DuressPasswordDialog(
     onChanged: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStrings.current
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     fun update(value: String?) {
@@ -208,14 +214,13 @@ internal fun DuressPasswordDialog(
                 } ?: return@launch
                 onChanged()
                 onDismiss()
+            } catch (_: DuressPasswordConflictException) {
+                error = strings.duressIsMasterPassword
             } finally {
                 busy = false
             }
         }
     }
-    val strings = LocalStrings.current
-    var password by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },

@@ -25,6 +25,7 @@ interface Vault {
     fun setDuressPassword(password: String)
     fun isDuressPassword(candidate: String): Boolean
     fun clearDuressPassword()
+    fun takeDuressRemovalNotice(): Boolean
     fun destroyKeyMaterial(): KeyMaterialDestruction
     fun wipe(): Boolean
     fun keyMaterialRemains(): Boolean
@@ -57,6 +58,8 @@ data class RotationHandle(
     val previousGeneration: Int,
     val newGeneration: Int
 )
+
+class DuressPasswordConflictException : IllegalArgumentException("master and duress passwords must differ")
 
 class VaultLockedException : IllegalStateException("vault is locked")
 

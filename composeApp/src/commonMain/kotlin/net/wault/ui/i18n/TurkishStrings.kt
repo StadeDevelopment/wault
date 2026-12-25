@@ -222,6 +222,10 @@ object TurkishStrings : AppStrings() {
     override val duressPasswordLabel = "Acil durum parolası"
     override val duressPasswordWarning = "Ana parolandan farklı olmalı. Kullanıldığında herhangi bir onay sorulmaz."
     override val wrongCurrentPassword = "Bu senin mevcut ana parolan değil"
+    override val duressIsMasterPassword = "Acil durum parolası ana parolandan farklı olmalı"
+    override val masterIsDuressPassword = "Bu senin acil durum parolan. Farklı bir ana parola seç"
+    override val duressRemovedTitle = "Acil durum parolası kaldırıldı"
+    override val duressRemovedBody = "Ana parolanla aynıydı, normal bir açılış bile kasayı yok edebilirdi. Hâlâ gerekiyorsa Ayarlar'dan farklı bir tane belirle."
     override val changed = "Değiştirildi"
     override val settingsAutoLockBody = "Uygulamadan çıkınca kasayı kilitle"
 

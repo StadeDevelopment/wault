@@ -92,6 +92,7 @@ class FileVault(
     @Volatile private var previousDek: ByteArray? = null
     @Volatile private var kek: ByteArray? = null
     @Volatile private var cached: VaultMeta? = null
+    private var duressRemoved = false
 
     init {
         if (!rootDir.exists()) rootDir.mkdirs()
@@ -291,7 +292,7 @@ class FileVault(
         val now = nowMillis()
         if (meta.state.lockoutUntilMillis > now) return UnlockOutcome.LockedOut(meta.state.lockoutUntilMillis)
 
-        if (isDuressPassword(masterPassword)) return UnlockOutcome.Duress
+        val matchesDuress = isDuressPassword(masterPassword)
 
         val derivedKek = runCatching {
             crypto.argon2id(
@@ -300,12 +301,14 @@ class FileVault(
                 meta.kdf.params(),
                 KEK_LEN
             )
-        }.getOrElse { return UnlockOutcome.Error(it.message ?: "key derivation failed") }
+        }.getOrElse {
+            return if (matchesDuress) UnlockOutcome.Duress else UnlockOutcome.Error(it.message ?: "key derivation failed")
+        }
 
         var keepKek = false
         try {
-            val verified = open(derivedKek, meta.verifier)
-                ?.let { crypto.constantTimeEquals(it, VERIFIER_PLAINTEXT) } ?: false
+            val verified = isMasterKek(derivedKek, meta)
+            if (!verified && matchesDuress) return UnlockOutcome.Duress
             if (!verified) {
                 meta.state.failedAttempts += 1
                 meta.state.lockoutUntilMillis = lockoutFor(meta.state.failedAttempts)
@@ -323,7 +326,12 @@ class FileVault(
 
             meta.state.failedAttempts = 0
             meta.state.lockoutUntilMillis = 0L
+            if (matchesDuress) {
+                meta.duressKdf = null
+                meta.duressVerifier = null
+            }
             writeMeta(meta)
+            if (matchesDuress) duressRemoved = true
             cached = meta
             dek = unwrapped
             previousDek = meta.previousWrappedDek?.let { open(derivedKek, it) }
@@ -381,9 +389,8 @@ class FileVault(
         val carriedPrevious: ByteArray?
         val carriedRecoveryKek: ByteArray?
         try {
-            val verified = open(currentKek, meta.verifier)
-                ?.let { crypto.constantTimeEquals(it, VERIFIER_PLAINTEXT) } ?: false
-            if (!verified) return false
+            if (!isMasterKek(currentKek, meta)) return false
+            if (isDuressPassword(new)) throw DuressPasswordConflictException()
             currentDek = open(currentKek, meta.wrappedDek) ?: return false
             carriedPrevious = meta.previousWrappedDek?.let { open(currentKek, it) }
             carriedRecoveryKek = meta.recoveryKekWrapped?.let { open(currentKek, it) }
@@ -521,6 +528,7 @@ class FileVault(
     override fun setDuressPassword(password: String): Unit = synchronized(lock) {
         require(password.isNotEmpty()) { "duress password" }
         val meta = readMeta() ?: return
+        if (opensAsMaster(password, meta)) throw DuressPasswordConflictException()
         val salt = crypto.randomBytes(SALT_LEN)
         val duressKek = crypto.argon2id(password.encodeToByteArray(), salt, kdfParams, KEK_LEN)
         try {
@@ -550,6 +558,28 @@ class FileVault(
         } finally {
             duressKek.zero()
         }
+    }
+
+    private fun isMasterKek(candidate: ByteArray, meta: VaultMeta): Boolean {
+        val opened = open(candidate, meta.verifier) ?: return false
+        try {
+            return crypto.constantTimeEquals(opened, VERIFIER_PLAINTEXT)
+        } finally {
+            opened.zero()
+        }
+    }
+
+    private fun opensAsMaster(password: String, meta: VaultMeta): Boolean {
+        val candidate = crypto.argon2id(password.encodeToByteArray(), meta.kdf.salt.hexToBytes(), meta.kdf.params(), KEK_LEN)
+        try {
+            return isMasterKek(candidate, meta)
+        } finally {
+            candidate.zero()
+        }
+    }
+
+    override fun takeDuressRemovalNotice(): Boolean = synchronized(lock) {
+        duressRemoved.also { duressRemoved = false }
     }
 
     override fun clearDuressPassword(): Unit = synchronized(lock) {
