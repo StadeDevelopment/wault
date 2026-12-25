@@ -20,6 +20,14 @@ on:
         required: false
         type: boolean
         default: false
+      architecture:
+        description: "Mac architecture of the approved DMG"
+        required: false
+        type: choice
+        options:
+          - arm64
+          - x86_64
+        default: arm64
 
 permissions:
   contents: write
@@ -30,13 +38,16 @@ concurrency:
 
 jobs:
   attach-final-dmg:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.architecture == 'x86_64' && 'macos-15-intel' || 'macos-latest' }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ inputs.tag }}
       APPROVED_SHA256: ${{ inputs.dmg_sha256 }}
       CI_RUN_ID: ${{ inputs.ci_run_id }}
       TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      INSTALLER: ${{ inputs.architecture == 'x86_64' && 'Wault-Intel' || 'Wault' }}
+      RECORD_KEY: ${{ inputs.architecture == 'x86_64' && format('{0}-x86_64', inputs.tag) || inputs.tag }}
+      CI_ARTIFACT: ${{ inputs.architecture == 'x86_64' && 'wault-macOS-Intel' || 'wault-macOS' }}
       RECORD: .github/release/macos-approved-dmg.json
     steps:
       - name: Checkout the verification scripts and the approved release record
@@ -63,45 +74,48 @@ jobs:
           test "$(git -C tagged rev-parse HEAD)" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
           test "$(gh run view "$CI_RUN_ID" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion,workflowName --jq '.headSha + " " + .conclusion + " " + .workflowName')" = "$(git -C tagged rev-parse HEAD) success Desktop Packages"
           mkdir -p final ci build/final-release
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "Wault-$VERSION.dmg" --dir final
-          gh run download "$CI_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wault-macOS --dir ci
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$INSTALLER-$VERSION.dmg" --dir final
+          gh run download "$CI_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$CI_ARTIFACT" --dir ci
           CI_DMG="$(find ci -name '*.dmg' -print)"
           test "$(printf '%s\n' "$CI_DMG" | wc -l | tr -d ' ')" = "1"
-          gh run download "$CI_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wault-macOS-core-release-report --dir ci-core
+          gh run download "$CI_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$CI_ARTIFACT-core-release-report" --dir ci-core
           python3 -c 'import hashlib,json,sys; report=json.load(open(sys.argv[1])); assert report["status"] == "PASS"; assert report["packages"][".dmg"]["sha256"] == hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest()' ci/core-release-packages.json "$CI_DMG"
           mkdir -p build/core-release
           cp ci-core/core.json build/core-release/ci-core.json
-          python3 .github/scripts/core_release_gate.py approved-core "$RECORD" "$TAG" build/final-release/approved-core.json
+          python3 .github/scripts/core_release_gate.py approved-core "$RECORD" "$RECORD_KEY" build/final-release/approved-core.json
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "CI_DMG=$CI_DMG" >> "$GITHUB_ENV"
 
       - name: Verify approval, Developer ID, Hardened Runtime, notarization and content mapping
         shell: bash
-        run: python3 .github/scripts/release_assets.py final-dmg Wault "$VERSION" "final/Wault-$VERSION.dmg" "$APPROVED_SHA256" "$TEAM_ID" "$CI_DMG" build/final-release/final-dmg.json "$RECORD" "$TAG"
+        run: python3 .github/scripts/release_assets.py final-dmg "$INSTALLER" "$VERSION" "final/$INSTALLER-$VERSION.dmg" "$APPROVED_SHA256" "$TEAM_ID" "$CI_DMG" build/final-release/final-dmg.json "$RECORD" "$RECORD_KEY"
 
       - name: Verify Stade Core inside the approved DMG
         shell: bash
-        run: python3 .github/scripts/core_release_gate.py packages wault build/final-release/approved-core.json build/final-release/core-packages.json "final/Wault-$VERSION.dmg"
+        run: python3 .github/scripts/core_release_gate.py packages wault build/final-release/approved-core.json build/final-release/core-packages.json "final/$INSTALLER-$VERSION.dmg"
 
       - name: Verify the Keychain entitlements, the Developer ID profile and a signed launch
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p keychain-mount
-          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint keychain-mount "final/Wault-$VERSION.dmg"
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint keychain-mount "final/$INSTALLER-$VERSION.dmg"
           trap 'hdiutil detach keychain-mount -quiet || true' EXIT
           python3 .github/scripts/check_macos_keychain_signing.py app keychain-mount/Wault.app
+          if [ "$INSTALLER" = "Wault-Intel" ]; then
+            python3 .github/scripts/check_macos_intel_package.py keychain-mount/Wault.app tagged build/final-release/intel-package.json
+          fi
           python3 .github/scripts/macos_keychain_launch.py keychain-mount/Wault.app
 
       - name: Confirm the approved DMG on the release
         if: ${{ !inputs.verify_only }}
         shell: bash
-        run: python3 .github/scripts/release_assets.py upload "$GITHUB_REPOSITORY" "$TAG" build/final-release/final-dmg.json -- "final/Wault-$VERSION.dmg"
+        run: python3 .github/scripts/release_assets.py upload "$GITHUB_REPOSITORY" "$TAG" build/final-release/final-dmg.json -- "final/$INSTALLER-$VERSION.dmg"
 
       - name: Upload the final release report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wault-macos-final-release-report
+          name: wault-macos-final-release-report-${{ inputs.architecture }}
           path: build/final-release/
           if-no-files-found: ignore

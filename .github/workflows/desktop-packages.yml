@@ -22,16 +22,25 @@ jobs:
             tasks: ":composeApp:packageDmg"
             patterns: "*.dmg"
             python: python3
+            installer: Wault
+          - os: macos-15-intel
+            label: macOS-Intel
+            tasks: ":composeApp:desktopTest :composeApp:packageDmg"
+            patterns: "*.dmg"
+            python: python3
+            installer: Wault-Intel
           - os: windows-latest
             label: Windows
             tasks: ":composeApp:packageExe"
             patterns: "*.exe"
             python: python
+            installer: Wault
           - os: ubuntu-latest
             label: Linux
             tasks: ":composeApp:packageDeb :composeApp:packageRpm"
             patterns: "*.deb *.rpm"
             python: python3
+            installer: Wault
 
     env:
       GIT_CONFIG_COUNT: ${{ matrix.os == 'windows-latest' && '1' || '0' }}
@@ -110,7 +119,7 @@ jobs:
               [ -n "$file" ] || continue
               found=1
               ext="${file##*.}"
-              target="dist/Wault-${VERSION}.${ext}"
+              target="dist/${{ matrix.installer }}-${VERSION}.${ext}"
               if [ -e "$target" ]; then
                 echo "::error::More than one .${ext} installer was produced"
                 exit 1
@@ -130,6 +139,16 @@ jobs:
       - name: Verify Stade Core inside the installers
         shell: bash
         run: ${{ matrix.python }} .github/scripts/core_release_gate.py packages wault build/core-release/core.json dist/core-release-packages.json dist/Wault*
+
+      - name: Check the Intel package natives, Tor, signatures and profile
+        if: matrix.label == 'macOS-Intel'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p intel-mount
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint intel-mount dist/Wault-Intel-*.dmg
+          trap 'hdiutil detach intel-mount -quiet || true' EXIT
+          python3 .github/scripts/check_macos_intel_package.py intel-mount/Wault.app . build/core-release/intel-package.json
 
       - name: Upload Core release report
         if: always()
