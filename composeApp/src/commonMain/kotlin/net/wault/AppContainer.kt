@@ -54,11 +54,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val SHUTDOWN_GRACE_MS = 3_000L
 private const val DATABASE_WIPE_DEADLINE_MS = 30_000L
 private const val DATABASE_BUSY_RETRY_MS = 50L
 private const val EXPIRY_POLL_MS = 15_000L
+
+private class SessionDeadline(val wall: Long, val monotonic: Long)
+
+private val NO_SESSION_DEADLINE = SessionDeadline(LockPolicy.NO_DEADLINE, LockPolicy.NO_DEADLINE)
 
 class AppContainer(
     driverFactory: DriverFactory,
@@ -202,11 +207,11 @@ class AppContainer(
 
     val lockRequested = MutableStateFlow(false)
 
-    @Volatile
-    private var sessionDeadline: Long = LockPolicy.NO_DEADLINE
+    private val sessionState = Any()
+    private val locksInProgress = AtomicInteger()
 
     @Volatile
-    private var monotonicDeadline: Long = LockPolicy.NO_DEADLINE
+    private var sessionDeadline: SessionDeadline = NO_SESSION_DEADLINE
 
     @Volatile
     private var lastActivityWall: Long = clock()
@@ -228,12 +233,24 @@ class AppContainer(
     }
 
     fun lockNow() {
-        uiEpoch = Any()
-        setupEpoch = Any()
-        unlockAttempt.invalidate()
-        clearDeadline()
-        lockRequested.value = true
-        runCatching { vault.lock() }
+        locksInProgress.incrementAndGet()
+        try {
+            uiEpoch = Any()
+            setupEpoch = Any()
+            unlockAttempt.invalidate()
+            lockRequested.value = true
+            runCatching { vault.lock() }
+            finishLock()
+        } finally {
+            locksInProgress.decrementAndGet()
+        }
+    }
+
+    private fun finishLock() = synchronized(sessionState) {
+        if (!vault.isUnlocked()) {
+            lockRequested.value = true
+            clearDeadline()
+        }
     }
 
     fun onEnterBackground() {
@@ -261,8 +278,7 @@ class AppContainer(
             lockNow()
             return
         }
-        sessionDeadline = LockPolicy.NO_DEADLINE
-        monotonicDeadline = LockPolicy.NO_DEADLINE
+        sessionDeadline = NO_SESSION_DEADLINE
     }
 
     fun onUserActivity() {
@@ -289,7 +305,7 @@ class AppContainer(
             lockNow()
             return false
         }
-        return true
+        return locksInProgress.get() == 0
     }
 
     fun touchSession() {
@@ -302,33 +318,37 @@ class AppContainer(
         armDeadline(timeout)
     }
 
-    fun sessionDeadlineMillis(): Long = sessionDeadline
+    fun sessionDeadlineMillis(): Long = sessionDeadline.wall
 
     private fun clearDeadline() {
-        sessionDeadline = LockPolicy.NO_DEADLINE
-        monotonicDeadline = LockPolicy.NO_DEADLINE
+        sessionDeadline = NO_SESSION_DEADLINE
         expiryJob?.cancel()
         expiryJob = null
     }
 
-    private fun armDeadline(timeout: Int) {
-        sessionDeadline = LockPolicy.deadlineFrom(clock(), timeout)
-        monotonicDeadline = LockPolicy.deadlineFrom(monotonicClock(), timeout)
+    private fun armDeadline(timeout: Int) = synchronized(sessionState) {
+        sessionDeadline = SessionDeadline(
+            wall = LockPolicy.deadlineFrom(clock(), timeout),
+            monotonic = LockPolicy.deadlineFrom(monotonicClock(), timeout)
+        )
         scheduleExpiry()
     }
 
-    private fun deadlinePassed(): Boolean =
-        LockPolicy.isExpired(clock(), sessionDeadline) || LockPolicy.isExpired(monotonicClock(), monotonicDeadline)
+    private fun deadlinePassed(): Boolean {
+        val deadline = sessionDeadline
+        return LockPolicy.isExpired(clock(), deadline.wall) || LockPolicy.isExpired(monotonicClock(), deadline.monotonic)
+    }
 
     private fun remainingMillis(): Long {
-        val wallLeft = if (sessionDeadline == LockPolicy.NO_DEADLINE) Long.MAX_VALUE else sessionDeadline - clock()
-        val monotonicLeft = if (monotonicDeadline == LockPolicy.NO_DEADLINE) Long.MAX_VALUE else monotonicDeadline - monotonicClock()
+        val deadline = sessionDeadline
+        val wallLeft = if (deadline.wall == LockPolicy.NO_DEADLINE) Long.MAX_VALUE else deadline.wall - clock()
+        val monotonicLeft = if (deadline.monotonic == LockPolicy.NO_DEADLINE) Long.MAX_VALUE else deadline.monotonic - monotonicClock()
         return minOf(wallLeft, monotonicLeft)
     }
 
     private fun scheduleExpiry() {
         expiryJob?.cancel()
-        if (sessionDeadline == LockPolicy.NO_DEADLINE && monotonicDeadline == LockPolicy.NO_DEADLINE) {
+        if (sessionDeadline.wall == LockPolicy.NO_DEADLINE && sessionDeadline.monotonic == LockPolicy.NO_DEADLINE) {
             expiryJob = null
             return
         }
@@ -384,8 +404,10 @@ class AppContainer(
     }
 
     fun onUnlockedByUser() {
-        lockRequested.value = false
-        clearDeadline()
+        synchronized(sessionState) {
+            lockRequested.value = false
+            clearDeadline()
+        }
         onUserActivity()
     }
 
