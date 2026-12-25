@@ -21,7 +21,7 @@ actual fun platformName(): String {
 }
 
 actual fun defaultDeviceLabel(): String =
-    defaultDeviceLabel(System::getProperty) { InetAddress.getLocalHost().hostName }
+    defaultDeviceLabel(System::getProperty) { hostName(platformName(), ::macHostName) { InetAddress.getLocalHost().hostName } }
 
 fun vaultDirectory(): File {
     val home = File(System.getProperty("user.home"))
