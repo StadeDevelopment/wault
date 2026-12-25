@@ -12,7 +12,6 @@ internal data class MacTorPin(val relativePath: String, val sha256: String, val 
 
 internal object MacTorPins {
     private const val VERIFIED_BUNDLE_VERSION = "15.0.26"
-    private const val VERIFIED_PLATFORM = "macos-aarch64"
 
     private val macosAarch64 = listOf(
         MacTorPin(
@@ -32,8 +31,31 @@ internal object MacTorPins {
         )
     )
 
+    private val macosX86_64 = listOf(
+        MacTorPin(
+            "tor/tor",
+            "9dd37b9f85200941c73596a21849153a99a2988f90749a00abd4ee2200791da0",
+            MacTorSigning.KEEP_EXISTING_SIGNATURE
+        ),
+        MacTorPin(
+            "tor/libevent-2.1.7.dylib",
+            "22b2ad04d27a77ddff3f798ffcbb20e3e448cc17dffeeec6094353ab693685fd",
+            MacTorSigning.KEEP_EXISTING_SIGNATURE
+        ),
+        MacTorPin(
+            "tor/pluggable_transports/lyrebird",
+            "bd6ef852268703edda2b0993cb155a8bcec6386d90a6bbf3c4dece6915405204",
+            MacTorSigning.KEEP_EXISTING_SIGNATURE
+        )
+    )
+
+    private val verifiedPlatforms = mapOf(
+        "macos-aarch64" to macosAarch64,
+        "macos-x86_64" to macosX86_64
+    )
+
     fun forBundle(platformKey: String, bundleVersion: String): List<MacTorPin>? =
-        if (platformKey == VERIFIED_PLATFORM && bundleVersion == VERIFIED_BUNDLE_VERSION) macosAarch64 else null
+        if (bundleVersion == VERIFIED_BUNDLE_VERSION) verifiedPlatforms[platformKey] else null
 }
 
 internal interface MacCodeSigner {
