@@ -1,6 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.util.Properties
 import java.net.URI
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
@@ -663,11 +664,54 @@ tasks.withType<AbstractJPackageTask>().matching { it.name == "createDistributabl
         require(bundle.isDirectory) { "The macOS app bundle was not produced" }
         appProvisioningProfile.copyTo(bundle.resolve("embedded.provisionprofile"), overwrite = true)
         restoreSignedMacTor(bundle.resolve("app"))
+        if (intelMacBuildHost) {
+            restorePackagedStadeCore(bundle.resolve("app"))
+            signUnsignedIntelNatives(bundle.parentFile)
+        }
         resealUnsignedMacBundle(bundle.parentFile)
     }
 }
 
-fun resealUnsignedMacBundle(app: File) {
+val intelMacBuildHost: Boolean =
+    System.getProperty("os.name").orEmpty().lowercase().contains("mac") && System.getProperty("os.arch") == "x86_64"
+
+tasks.withType<AbstractJPackageTask>().matching { it.name == "packageDmg" || it.name == "packageReleaseDmg" }.configureEach {
+    if (!intelMacBuildHost) return@configureEach
+    doLast {
+        val directory = destinationDir.get().asFile
+        val image = directory.resolve("Wault-$macAppVersion.dmg")
+        val intelImage = directory.resolve("Wault-Intel-$macAppVersion.dmg")
+        if (!image.renameTo(intelImage)) throw GradleException("Cannot name the Intel disk image $intelImage")
+    }
+}
+
+fun restorePackagedStadeCore(appDirectory: File) {
+    val staged = layout.buildDirectory.dir("stadeCoreNativeResources").get().asFile
+    restoreVerifiedJarEntries(appDirectory, "Stade Core") { name ->
+        staged.resolve(name).takeIf { name.startsWith("stade-core-native/") && it.isFile }?.readBytes()
+    }
+}
+
+fun isThinMachO(file: File): Boolean =
+    file.inputStream().use { it.readNBytes(4) }.contentEquals(byteArrayOf(0xcf.toByte(), 0xfa.toByte(), 0xed.toByte(), 0xfe.toByte()))
+
+fun signUnsignedIntelNatives(app: File) {
+    val entitlements = writeUnsignedMacEntitlements()
+    val launchers = app.resolve("Contents/MacOS")
+    val natives = app.walkTopDown()
+        .filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && it.parentFile != launchers && isThinMachO(it) }
+        .sortedByDescending { it.path.count { character -> character == File.separatorChar } }
+        .toList()
+    (natives + app.resolve("Contents/runtime")).forEach { native ->
+        val command = listOf("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", "--options", "runtime") +
+            (if (native.canExecute()) listOf("--entitlements", entitlements.absolutePath) else emptyList()) + native.absolutePath
+        val signer = ProcessBuilder(command).redirectErrorStream(true).start()
+        val output = signer.inputStream.bufferedReader().readText()
+        if (signer.waitFor() != 0) throw GradleException("Cannot sign ${native.name} in the Intel bundle: $output")
+    }
+}
+
+fun writeUnsignedMacEntitlements(): File {
     val restricted = listOf("com.apple.application-identifier", "com.apple.developer.team-identifier", "keychain-access-groups")
     var entitlements = project.file("macos/Wault.entitlements").readText()
     restricted.forEach { key ->
@@ -677,6 +721,11 @@ fun resealUnsignedMacBundle(app: File) {
     val unsignedEntitlements = layout.buildDirectory.file("macos/unsigned.entitlements").get().asFile
     unsignedEntitlements.parentFile.mkdirs()
     unsignedEntitlements.writeText(entitlements)
+    return unsignedEntitlements
+}
+
+fun resealUnsignedMacBundle(app: File) {
+    val unsignedEntitlements = writeUnsignedMacEntitlements()
     val reseal = ProcessBuilder("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", "--options", "runtime",
         "--entitlements", unsignedEntitlements.absolutePath, app.absolutePath).redirectErrorStream(true).start()
     val output = reseal.inputStream.bufferedReader().readText()
@@ -689,15 +738,20 @@ fun resealUnsignedMacBundle(app: File) {
 fun restoreSignedMacTor(appDirectory: File) {
     val sourceRoot = torBinariesRoot.get().asFile
     val signedPlatforms = torSignedMacArchives.keys.filter { sourceRoot.resolve(it).isDirectory }
+    restoreVerifiedJarEntries(appDirectory, "Tor") { name ->
+        signedPlatforms.firstOrNull { name.startsWith("tor/$it/") } ?: return@restoreVerifiedJarEntries null
+        val source = sourceRoot.resolve(name.removePrefix("tor/"))
+        if (source.isFile) source.readBytes() else null
+    }
+}
+
+fun restoreVerifiedJarEntries(appDirectory: File, label: String, verifiedBytes: (String) -> ByteArray?) {
     appDirectory.listFiles { file -> file.name.endsWith(".jar") }.orEmpty().forEach { jar ->
         val replacements = mutableMapOf<String, ByteArray>()
         ZipFile(jar).use { zip ->
             zip.entries().asSequence().filter { !it.isDirectory }.forEach { entry ->
-                val platform = signedPlatforms.firstOrNull { entry.name.startsWith("tor/$it/") } ?: return@forEach
-                val source = sourceRoot.resolve(entry.name.removePrefix("tor/"))
-                if (!source.isFile) return@forEach
+                val verified = verifiedBytes(entry.name) ?: return@forEach
                 val packaged = zip.getInputStream(entry).use { it.readBytes() }
-                val verified = source.readBytes()
                 if (!packaged.contentEquals(verified)) replacements[entry.name] = verified
             }
         }
@@ -725,13 +779,13 @@ fun restoreSignedMacTor(appDirectory: File) {
         }
         ZipFile(rebuilt).use { zip ->
             replacements.forEach { (name, data) ->
-                val entry = zip.getEntry(name) ?: throw GradleException("Restored Tor entry $name is missing")
+                val entry = zip.getEntry(name) ?: throw GradleException("Restored $label entry $name is missing")
                 if (!zip.getInputStream(entry).use { it.readBytes() }.contentEquals(data)) {
-                    throw GradleException("Restored Tor entry $name differs from the verified signed file")
+                    throw GradleException("Restored $label entry $name differs from the verified signed file")
                 }
             }
         }
-        if (!rebuilt.renameTo(jar)) throw GradleException("Cannot replace ${jar.name} with the restored Tor files")
-        logger.lifecycle("Restored ${replacements.size} Developer ID signed Tor files in ${jar.name}")
+        if (!rebuilt.renameTo(jar)) throw GradleException("Cannot replace ${jar.name} with the restored $label files")
+        logger.lifecycle("Restored ${replacements.size} verified $label files in ${jar.name}")
     }
 }
