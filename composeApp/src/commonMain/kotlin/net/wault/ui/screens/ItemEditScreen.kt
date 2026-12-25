@@ -35,8 +35,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.wault.AppContainer
 import net.wault.item.ItemContent
+import net.wault.item.ItemDraft
 import net.wault.item.ItemType
-import net.wault.item.TotpSecret
 import net.wault.ui.components.UriRuleEditor
 import net.wault.strength.StrengthMeter
 import net.wault.ui.components.PasswordField
@@ -78,40 +78,20 @@ fun ItemEditScreen(
     val effectiveType = existing?.type ?: type
     val report = remember(password) { StrengthMeter.evaluate(password) }
 
-    fun build(): ItemContent = when (effectiveType) {
-        ItemType.Authenticator -> ItemContent.Authenticator(
-            title = title,
-            secret = (existingContent as? ItemContent.Authenticator)?.secret?.copy(
-                secret = totpSecret.filterNot { it == ' ' }.uppercase(),
-                issuer = totpIssuer
-            ) ?: TotpSecret(
-                secret = totpSecret.filterNot { it == ' ' }.uppercase(),
-                issuer = totpIssuer,
-                account = title
-            ),
-            notes = notes
-        )
-        ItemType.Login -> ItemContent.Login(
-            title = title,
-            username = username,
-            password = password,
-            uris = uris.filter { it.uri.isNotBlank() },
-            totp = (existingContent as? ItemContent.Login)?.totp,
-            passwordHistory = (existingContent as? ItemContent.Login)?.passwordHistory ?: emptyList(),
-            passwordChangedAt = (existingContent as? ItemContent.Login)?.passwordChangedAt,
-            notes = notes
-        )
-        ItemType.Card -> ItemContent.Card(
-            title = title,
-            cardholderName = cardholder,
-            number = cardNumber,
-            securityCode = securityCode,
-            notes = notes
-        )
-        ItemType.Note -> ItemContent.Note(title = title, body = body)
-        ItemType.Identity -> ItemContent.Identity(title = title, notes = notes)
-        ItemType.SshKey -> ItemContent.SshKey(title = title, notes = notes)
-    }
+    fun draft() = ItemDraft(
+        type = effectiveType,
+        title = title,
+        notes = notes,
+        username = username,
+        password = password,
+        uris = uris,
+        cardholderName = cardholder,
+        cardNumber = cardNumber,
+        securityCode = securityCode,
+        body = body,
+        totpSecret = totpSecret,
+        totpIssuer = totpIssuer
+    )
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -127,13 +107,13 @@ fun ItemEditScreen(
                     TextButton(
                         onClick = {
                             if (saving) return@TextButton
-                            val content = build()
+                            val draft = draft()
                             saving = true
                             scope.launch {
                                 try {
                                     val saved = container.inSession {
-                                        if (existing == null) container.items.create(content).id
-                                        else container.items.update(existing.id) { content }?.id
+                                        if (existing == null) container.items.create(draft.applyTo(null)).id
+                                        else container.items.update(existing.id) { current -> draft.applyTo(current) }?.id
                                     } ?: return@launch
                                     onDone(saved)
                                 } finally {

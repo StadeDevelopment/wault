@@ -180,8 +180,8 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
 
     SystemBackHandler(enabled = nav.canGoBack) { nav.back() }
 
-    LaunchedEffect(lockRequested) {
-        if (lockRequested && unlocked) {
+    LaunchedEffect(lockRequested, unlocked) {
+        if (container.lockRequested.value && unlocked) {
             unlocked = false
             barIntroPlayed = false
             nav.resetTo(if (container.vault.isInitialized()) Screen.Lock else Screen.Onboarding)
