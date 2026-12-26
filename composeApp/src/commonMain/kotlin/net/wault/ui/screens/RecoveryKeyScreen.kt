@@ -23,12 +23,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import net.wault.security.copyToClipboard
 import net.wault.ui.i18n.LocalStrings
 
 @Composable
 fun RecoveryKeyScreen(
     recoveryKey: String,
+    onCopy: (String) -> Unit,
     onAcknowledged: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -64,7 +64,7 @@ fun RecoveryKeyScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        TextButton(onClick = { copyToClipboard(recoveryKey, sensitive = true) }) {
+        TextButton(onClick = { onCopy(recoveryKey) }) {
             Text(strings.copy)
         }
 

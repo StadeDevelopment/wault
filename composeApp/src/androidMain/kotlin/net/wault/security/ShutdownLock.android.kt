@@ -41,8 +41,8 @@ actual fun copyToClipboard(value: String, sensitive: Boolean) {
 
 actual fun clearClipboardIfUnchanged(value: String) {
     val manager = requireAppContext().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    val current = manager.primaryClip?.getItemAt(0)?.text?.toString()
-    if (current == value) {
+    val readable = runCatching { manager.primaryClip }.getOrNull()
+    if (readable == null || readable.getItemAt(0)?.text?.toString() == value) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             manager.clearPrimaryClip()
         } else {

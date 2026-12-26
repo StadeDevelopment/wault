@@ -47,7 +47,6 @@ import net.wault.currentTimeMillis
 import net.wault.item.ItemContent
 import net.wault.item.TotpSecret
 import net.wault.item.VaultItem
-import net.wault.security.copyToClipboard
 import net.wault.ui.components.CircleIconButton
 import net.wault.ui.components.GroupPosition
 import net.wault.ui.components.LocalGroupPosition
@@ -366,7 +365,7 @@ private fun CodeRow(
                         color = ringColor
                     )
                 }
-                IconButton(onClick = { copyToClipboard(code.code, sensitive = true) }) {
+                IconButton(onClick = { container.clipboard.copy(code.code, sensitive = true) }) {
                     Icon(Icons.Default.ContentCopy, contentDescription = strings.copy)
                 }
             }

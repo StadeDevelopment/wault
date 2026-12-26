@@ -22,6 +22,7 @@ import net.wault.security.AutoLock
 import net.wault.security.LockPolicy
 import net.wault.security.SecretBox
 import net.wault.security.SecretStore
+import net.wault.security.SensitiveClipboard
 import net.wault.security.UnlockAttempt
 import net.wault.security.Vault
 import net.wault.security.VaultRotation
@@ -126,6 +127,8 @@ class AppContainer(
     val transports = ConnectionRegistry()
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + backgroundFailures)
+
+    val clipboard = SensitiveClipboard(appScope, { runCatching { secrets.isClipboardClearEnabled() }.getOrDefault(true) })
 
     internal val unlockAttempt = UnlockAttempt()
     private val uiWork = Mutex()

@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import net.wault.AppContainer
 import net.wault.generator.PassphraseRecipe
 import net.wault.generator.PasswordRecipe
-import net.wault.security.copyToClipboard
 import net.wault.strength.StrengthMeter
 import net.wault.ui.components.LocalHomeBarClearance
 import net.wault.ui.components.StrengthBar
@@ -121,7 +120,7 @@ fun GeneratorScreen(container: AppContainer) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Button(
-                onClick = { copyToClipboard(generated, sensitive = true) },
+                onClick = { container.clipboard.copy(generated, sensitive = true) },
                 enabled = recipeUsable,
                 modifier = Modifier.weight(1f).height(GENERATOR_ACTION_SIZE)
             ) {

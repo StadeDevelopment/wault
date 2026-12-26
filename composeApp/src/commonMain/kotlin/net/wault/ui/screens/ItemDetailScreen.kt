@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.wault.AppContainer
 import net.wault.item.ItemContent
-import net.wault.security.copyToClipboard
+import net.wault.security.SensitiveClipboard
 import net.wault.strength.StrengthMeter
 import net.wault.ui.components.StrengthBar
 import androidx.compose.material3.Button
@@ -168,8 +168,9 @@ fun ItemDetailScreen(
         ) {
             when (val content = item.content) {
                 is ItemContent.Login -> {
-                    CopyableField(strings.fieldUsername, content.username)
+                    CopyableField(container.clipboard, strings.fieldUsername, content.username)
                     SecretField(
+                        clipboard = container.clipboard,
                         label = strings.fieldPassword,
                         value = content.password,
                         revealed = revealed,
@@ -185,35 +186,36 @@ fun ItemDetailScreen(
                         TotpField(container, secret)
                     }
                     content.uris.forEach { uri ->
-                        CopyableField(strings.fieldWebsite, uri.uri)
+                        CopyableField(container.clipboard, strings.fieldWebsite, uri.uri)
                     }
                 }
 
                 is ItemContent.Card -> {
-                    CopyableField(strings.fieldCardholder, content.cardholderName)
-                    SecretField(strings.fieldCardNumber, content.number, revealed) { revealed = !revealed }
+                    CopyableField(container.clipboard, strings.fieldCardholder, content.cardholderName)
+                    SecretField(container.clipboard, strings.fieldCardNumber, content.number, revealed) { revealed = !revealed }
                     CopyableField(
+                        container.clipboard,
                         strings.fieldExpiry,
                         listOfNotNull(content.expiryMonth, content.expiryYear).joinToString("/")
                     )
-                    SecretField(strings.fieldSecurityCode, content.securityCode, revealed) { revealed = !revealed }
+                    SecretField(container.clipboard, strings.fieldSecurityCode, content.securityCode, revealed) { revealed = !revealed }
                 }
 
                 is ItemContent.Identity -> {
-                    CopyableField(strings.fieldTitle, "${content.firstName} ${content.lastName}".trim())
-                    CopyableField("Email", content.email)
-                    CopyableField("Phone", content.phone)
+                    CopyableField(container.clipboard, strings.fieldTitle, "${content.firstName} ${content.lastName}".trim())
+                    CopyableField(container.clipboard, "Email", content.email)
+                    CopyableField(container.clipboard, "Phone", content.phone)
                 }
 
                 is ItemContent.SshKey -> {
-                    CopyableField("Fingerprint", content.fingerprint)
-                    SecretField("Private key", content.privateKey, revealed) { revealed = !revealed }
+                    CopyableField(container.clipboard, "Fingerprint", content.fingerprint)
+                    SecretField(container.clipboard, "Private key", content.privateKey, revealed) { revealed = !revealed }
                 }
 
                 is ItemContent.Authenticator -> {
                     TotpField(container, content.secret)
                     if (content.secret.issuer.isNotBlank()) {
-                        CopyableField(strings.authenticatorIssuer, content.secret.issuer)
+                        CopyableField(container.clipboard, strings.authenticatorIssuer, content.secret.issuer)
                     }
                 }
 
@@ -299,7 +301,7 @@ private fun FieldShell(label: String, content: @Composable RowScope.() -> Unit) 
 }
 
 @Composable
-private fun CopyableField(label: String, value: String) {
+private fun CopyableField(clipboard: SensitiveClipboard, label: String, value: String) {
     if (value.isBlank()) return
     val strings = LocalStrings.current
     FieldShell(label) {
@@ -308,7 +310,7 @@ private fun CopyableField(label: String, value: String) {
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f).padding(vertical = 10.dp)
         )
-        IconButton(onClick = { copyToClipboard(value, sensitive = false) }) {
+        IconButton(onClick = { clipboard.copy(value, sensitive = false) }) {
             Icon(Icons.Filled.ContentCopy, contentDescription = strings.copy)
         }
     }
@@ -316,6 +318,7 @@ private fun CopyableField(label: String, value: String) {
 
 @Composable
 private fun SecretField(
+    clipboard: SensitiveClipboard,
     label: String,
     value: String,
     revealed: Boolean,
@@ -335,7 +338,7 @@ private fun SecretField(
                 contentDescription = if (revealed) strings.hidePassword else strings.revealPassword
             )
         }
-        IconButton(onClick = { copyToClipboard(value, sensitive = true) }) {
+        IconButton(onClick = { clipboard.copy(value, sensitive = true) }) {
             Icon(Icons.Filled.ContentCopy, contentDescription = strings.copy)
         }
     }
@@ -364,7 +367,7 @@ private fun TotpField(container: AppContainer, secret: net.wault.item.TotpSecret
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        IconButton(onClick = { copyToClipboard(code.code, sensitive = true) }) {
+        IconButton(onClick = { container.clipboard.copy(code.code, sensitive = true) }) {
             Icon(Icons.Filled.ContentCopy, contentDescription = strings.copy)
         }
     }

@@ -244,6 +244,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
 
                         is Screen.Recovery -> RecoveryKeyScreen(
                             recoveryKey = current.recoveryKey,
+                            onCopy = { container.clipboard.copy(it, sensitive = true) },
                             onAcknowledged = {
                                 unlocked = true
                                 container.onUnlockedByUser()
