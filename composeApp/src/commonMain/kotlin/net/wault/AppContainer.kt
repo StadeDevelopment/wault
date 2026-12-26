@@ -196,6 +196,17 @@ class AppContainer(
         db.waultDbQueries.selectAllItemsIncludingDeleted().executeAsList().isNotEmpty() ||
             db.waultDbQueries.selectAllFolders().executeAsList().isNotEmpty()
 
+    internal suspend fun changeMasterPassword(current: String, new: String): Boolean? =
+        inSession(Dispatchers.Default) { secrets.changeMasterPassword(current, new).also { if (it) forgetBiometric() } }
+
+    internal suspend fun resetMasterPassword(new: String): Boolean? =
+        inSession(Dispatchers.Default) { secrets.resetMasterPassword(new).also { if (it) forgetBiometric() } }
+
+    private fun forgetBiometric() {
+        runCatching { wipeHooks.clearBiometric() }
+        secrets.setBiometricEnabled(false)
+    }
+
     private fun syncPermitted() = !isClosed && !lockRequested.value && !credentialsPending &&
         vault.isUnlocked() && secrets.isSyncEnabled()
 

@@ -51,6 +51,7 @@ fun DevicesScreen(
     val devices by container.devices.paired.collectAsState()
     val syncStatus by container.sync.peerStatus.collectAsState()
     var revoking by remember { mutableStateOf<String?>(null) }
+    var choosingPassword by remember { mutableStateOf(false) }
 
     var nowMillis by remember { mutableStateOf(currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -155,6 +156,8 @@ fun DevicesScreen(
         }
     }
 
+    if (choosingPassword) ChangeMasterPasswordDialog(container) { choosingPassword = false }
+
     revoking?.let { deviceId ->
         AlertDialog(
             onDismissRequest = { revoking = null },
@@ -162,7 +165,8 @@ fun DevicesScreen(
             text = { Text(strings.revokeDeviceBody) },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch { container.revokeDevice(deviceId) }
+                    if (container.secrets.canResetMasterPassword()) choosingPassword = true
+                    else scope.launch { container.revokeDevice(deviceId) }
                     revoking = null
                 }) {
                     Text(strings.confirm, color = MaterialTheme.colorScheme.error)

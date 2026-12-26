@@ -125,4 +125,25 @@ class LostKeyFileTest {
         assertEquals(1, biometricCleared.get())
         runBlocking { container.close() }
     }
+
+    @Test
+    fun `changing or resetting the master password forgets the stored one`() {
+        val vault = vault()
+        val recoveryKey = vault.setup(PASSWORD).recoveryKey
+        val container = open(vault)
+        container.secrets.setBiometricEnabled(true)
+        assertEquals(false, runBlocking { container.changeMasterPassword("not the password", "synthetic second password") })
+        assertTrue(container.secrets.isBiometricEnabled())
+        assertEquals(true, runBlocking { container.changeMasterPassword(PASSWORD, "synthetic second password") })
+        assertFalse(container.secrets.isBiometricEnabled())
+        assertEquals(1, biometricCleared.get())
+
+        vault.lock()
+        vault.unlockWithRecoveryKey(recoveryKey)
+        container.secrets.setBiometricEnabled(true)
+        assertEquals(true, runBlocking { container.resetMasterPassword("synthetic third password") })
+        assertFalse(container.secrets.isBiometricEnabled())
+        assertEquals(2, biometricCleared.get())
+        runBlocking { container.close() }
+    }
 }

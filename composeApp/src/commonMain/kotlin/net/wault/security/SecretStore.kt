@@ -20,6 +20,10 @@ class SecretStore(
     fun changeMasterPassword(current: String, new: String): Boolean =
         vault.changeMasterPassword(current, new)
 
+    fun canResetMasterPassword(): Boolean = vault.canResetMasterPassword()
+
+    fun resetMasterPassword(new: String): Boolean = vault.resetMasterPassword(new)
+
     fun autoLockSeconds(): Int = vault.autoLockSeconds()
 
     fun setAutoLockSeconds(value: Int) = vault.setAutoLockSeconds(value)

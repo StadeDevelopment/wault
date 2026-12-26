@@ -111,6 +111,7 @@ internal fun ChangeMasterPasswordDialog(
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val resetting = remember { container.secrets.canResetMasterPassword() }
     var current by remember { mutableStateOf("") }
     var next by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
@@ -130,8 +131,9 @@ internal fun ChangeMasterPasswordDialog(
                 val newValue = next
                 scope.launch {
                     try {
-                        val changed = container.inSession(Dispatchers.Default) {
-                            container.secrets.changeMasterPassword(oldValue, newValue)
+                        val changed = when {
+                            resetting -> container.resetMasterPassword(newValue)
+                            else -> container.changeMasterPassword(oldValue, newValue)
                         } ?: return@launch
                         if (changed) onDismiss() else error = strings.wrongCurrentPassword
                     } catch (_: DuressPasswordConflictException) {
@@ -146,17 +148,21 @@ internal fun ChangeMasterPasswordDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(strings.settingsChangeMasterPassword) },
+        title = { Text(if (resetting) strings.resetMasterPasswordTitle else strings.settingsChangeMasterPassword) },
         text = {
             Column {
-                PasswordField(
-                    enabled = !busy,
-                    value = current,
-                    onValueChange = { current = it; error = null },
-                    label = strings.currentPasswordLabel,
-                    imeAction = ImeAction.Next,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (resetting) {
+                    Text(strings.resetMasterPasswordBody, style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    PasswordField(
+                        enabled = !busy,
+                        value = current,
+                        onValueChange = { current = it; error = null },
+                        label = strings.currentPasswordLabel,
+                        imeAction = ImeAction.Next,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 PasswordField(
                     enabled = !busy,
@@ -185,7 +191,7 @@ internal fun ChangeMasterPasswordDialog(
             TextButton(enabled = !busy, onClick = { save() }) { Text(strings.save) }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = onDismiss) { Text(strings.cancel) }
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(if (resetting) strings.later else strings.cancel) }
         }
     )
 }

@@ -93,6 +93,7 @@ class FileVault(
     @Volatile private var dek: ByteArray? = null
     @Volatile private var previousDek: ByteArray? = null
     @Volatile private var kek: ByteArray? = null
+    @Volatile private var recoveryKek: ByteArray? = null
     @Volatile private var cached: VaultMeta? = null
     private var duressRemoved = false
 
@@ -354,17 +355,19 @@ class FileVault(
         val bytes = runCatching { normalized.base32ToBytes() }
             .getOrElse { return UnlockOutcome.Error("recovery key is malformed") }
 
-        val recoveryKek = crypto.hkdf(bytes, saltHex.hexToBytes(), RECOVERY_INFO, KEK_LEN)
+        val candidate = crypto.hkdf(bytes, saltHex.hexToBytes(), RECOVERY_INFO, KEK_LEN)
         try {
-            val unwrapped = open(recoveryKek, blob) ?: return UnlockOutcome.Wrong(0)
+            val unwrapped = open(candidate, blob) ?: return UnlockOutcome.Wrong(0)
+            lock()
             dek = unwrapped
+            recoveryKek = candidate.copyOf()
             meta.state.failedAttempts = 0
             meta.state.lockoutUntilMillis = 0L
             writeMeta(meta)
             cached = meta
             return UnlockOutcome.Success
         } finally {
-            recoveryKek.zero()
+            candidate.zero()
             bytes.zero()
         }
     }
@@ -373,9 +376,11 @@ class FileVault(
         dek?.zero()
         previousDek?.zero()
         kek?.zero()
+        recoveryKek?.zero()
         dek = null
         previousDek = null
         kek = null
+        recoveryKek = null
     }
 
     override fun changeMasterPassword(current: String, new: String): Boolean = synchronized(lock) {
@@ -424,12 +429,51 @@ class FileVault(
             previousDek = carriedPrevious?.copyOf()
             kek?.zero()
             kek = newKek.copyOf()
+            recoveryKek?.zero()
+            recoveryKek = null
             return true
         } finally {
             newKek.zero()
             currentDek.zero()
             carriedPrevious?.zero()
             carriedRecoveryKek?.zero()
+        }
+    }
+
+    override fun canResetMasterPassword(): Boolean =
+        dek != null && recoveryKek != null && (cached ?: readMeta())?.previousWrappedDek == null
+
+    override fun resetMasterPassword(new: String): Boolean = synchronized(lock) {
+        require(new.isNotEmpty()) { "new master password" }
+        if (!canResetMasterPassword()) return false
+        val meta = readMeta() ?: return false
+        val currentDek = dek ?: return false
+        val currentRecoveryKek = recoveryKek ?: return false
+        if (isDuressPassword(new)) throw DuressPasswordConflictException()
+        val salt = crypto.randomBytes(SALT_LEN)
+        val newKek = crypto.argon2id(new.encodeToByteArray(), salt, kdfParams, KEK_LEN)
+        try {
+            val updated = meta.copy(
+                kdf = KdfConfig(
+                    memoryKib = kdfParams.memoryKib,
+                    iterations = kdfParams.iterations,
+                    parallelism = kdfParams.parallelism,
+                    salt = salt.toHex()
+                ),
+                verifier = seal(newKek, VERIFIER_PLAINTEXT),
+                wrappedDek = seal(newKek, currentDek),
+                recoveryKekWrapped = seal(newKek, currentRecoveryKek),
+                state = LockState()
+            )
+            writeMeta(updated)
+            cached = updated
+            kek?.zero()
+            kek = newKek.copyOf()
+            currentRecoveryKek.zero()
+            recoveryKek = null
+            return true
+        } finally {
+            newKek.zero()
         }
     }
 

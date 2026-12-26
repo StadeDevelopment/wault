@@ -307,7 +307,10 @@ private fun SecuritySection(container: AppContainer) {
     }
 
     if (changePasswordOpen) {
-        ChangeMasterPasswordDialog(container) { changePasswordOpen = false }
+        ChangeMasterPasswordDialog(container) {
+            changePasswordOpen = false
+            scope.launch { biometricOn = container.biometricEnabled() }
+        }
     }
 
     if (duressOpen) {

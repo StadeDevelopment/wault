@@ -52,6 +52,7 @@ import net.wault.ui.i18n.LocalStrings
 import net.wault.ui.i18n.localeToLayoutDirection
 import net.wault.ui.i18n.localeToStrings
 import net.wault.ui.screens.AuthenticatorScreen
+import net.wault.ui.screens.ChangeMasterPasswordDialog
 import net.wault.ui.screens.DevicesScreen
 import net.wault.ui.screens.GeneratorScreen
 import net.wault.ui.screens.HealthScreen
@@ -178,6 +179,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
     var unlocked by remember { mutableStateOf(!container.credentialsPending && container.vault.isUnlocked()) }
     var barIntroPlayed by remember { mutableStateOf(false) }
     var duressRemoved by remember { mutableStateOf(false) }
+    var choosingPassword by remember { mutableStateOf(false) }
     var keyLostShown by remember { mutableStateOf(container.keyFileLost) }
     var measuredBarHeight by remember { mutableStateOf(0.dp) }
 
@@ -258,6 +260,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
                             onUnlocked = { outcome ->
                                 if (outcome is UnlockOutcome.Success) {
                                     duressRemoved = container.vault.takeDuressRemovalNotice()
+                                    choosingPassword = container.vault.canResetMasterPassword()
                                     unlocked = true
                                     container.onUnlockedByUser()
                                     nav.resetTo(Screen.Vault)
@@ -386,6 +389,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
     val strings = LocalStrings.current
     if (duressRemoved && unlocked) Notice(strings.duressRemovedTitle, strings.duressRemovedBody) { duressRemoved = false }
     if (keyLostShown) Notice(strings.vaultKeyLostTitle, strings.vaultKeyLostBody) { keyLostShown = false }
+    if (choosingPassword && unlocked) ChangeMasterPasswordDialog(container) { choosingPassword = false }
 }
 
 @Composable

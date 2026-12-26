@@ -1,5 +1,6 @@
 package net.wault.security
 
+import kotlin.test.assertNotNull
 import net.wault.crypto.KdfParams
 import net.wault.crypto.platformCrypto
 import kotlinx.serialization.json.Json
@@ -190,5 +191,48 @@ class FileVaultTest {
         assertTrue(reopened.takeDuressRemovalNotice())
         assertFalse(reopened.takeDuressRemovalNotice())
         assertFalse(open().hasDuressPassword())
+    }
+
+    @Test
+    fun `a recovery unlock can set a new master password`() {
+        val vault = newVault()
+        val recoveryKey = vault.setup("first password here").recoveryKey
+        val key = vault.withDataKey { it.copyOf() }
+        assertFalse(vault.canResetMasterPassword())
+        assertFalse(vault.resetMasterPassword("second password here"))
+        vault.lock()
+
+        assertEquals(UnlockOutcome.Success, vault.unlockWithRecoveryKey(recoveryKey))
+        assertTrue(vault.canResetMasterPassword())
+        assertTrue(vault.resetMasterPassword("second password here"))
+        assertFalse(vault.canResetMasterPassword())
+        assertContentEquals(key, vault.withDataKey { it.copyOf() })
+        assertNotNull(vault.beginRotation())
+        vault.completeRotation()
+        val rotated = vault.withDataKey { it.copyOf() }
+        vault.lock()
+
+        assertIs<UnlockOutcome.Wrong>(vault.unlock("first password here"))
+        assertEquals(UnlockOutcome.Success, vault.unlock("second password here"))
+        assertContentEquals(rotated, vault.withDataKey { it.copyOf() })
+        vault.lock()
+        assertEquals(UnlockOutcome.Success, vault.unlockWithRecoveryKey(recoveryKey))
+        assertContentEquals(rotated, vault.withDataKey { it.copyOf() })
+    }
+
+    @Test
+    fun `a reset refuses the duress password and ends with the session`() {
+        val vault = newVault()
+        val recoveryKey = vault.setup("first password here").recoveryKey
+        vault.setDuressPassword("duress password here")
+        vault.lock()
+        vault.unlockWithRecoveryKey(recoveryKey)
+        assertFailsWith<DuressPasswordConflictException> { vault.resetMasterPassword("duress password here") }
+        assertTrue(vault.canResetMasterPassword())
+        vault.lock()
+        assertFalse(vault.canResetMasterPassword())
+        assertFalse(vault.resetMasterPassword("second password here"))
+        assertEquals(UnlockOutcome.Success, vault.unlock("first password here"))
+        assertFalse(vault.canResetMasterPassword())
     }
 }

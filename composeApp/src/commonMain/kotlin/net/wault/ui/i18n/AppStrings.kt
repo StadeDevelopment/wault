@@ -211,6 +211,9 @@ abstract class AppStrings {
     abstract val wrongCurrentPassword: String
     abstract val duressIsMasterPassword: String
     abstract val masterIsDuressPassword: String
+    abstract val resetMasterPasswordTitle: String
+    abstract val resetMasterPasswordBody: String
+    abstract val later: String
     abstract val vaultFileDamaged: String
     abstract val vaultKeyLostTitle: String
     abstract val vaultKeyLostBody: String
