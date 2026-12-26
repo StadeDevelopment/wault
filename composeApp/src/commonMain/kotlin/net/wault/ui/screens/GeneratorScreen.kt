@@ -64,7 +64,9 @@ fun GeneratorScreen(container: AppContainer) {
         }
     }
 
-    val report = remember(generated) { StrengthMeter.evaluate(generated) }
+    val entropyBits = remember(passphraseMode, passwordRecipe, passphraseRecipe) {
+        if (passphraseMode) container.generator.entropyBits(passphraseRecipe) else container.generator.entropyBits(passwordRecipe)
+    }
 
     Column(
         modifier = Modifier
@@ -110,7 +112,7 @@ fun GeneratorScreen(container: AppContainer) {
         )
 
         Spacer(Modifier.height(12.dp))
-        StrengthBar(level = report.level, entropyBits = report.entropyBits)
+        StrengthBar(level = StrengthMeter.levelFor(entropyBits), entropyBits = entropyBits)
 
         Spacer(Modifier.height(16.dp))
 
@@ -141,8 +143,8 @@ fun GeneratorScreen(container: AppContainer) {
             LabelledSlider(
                 label = "${strings.generatorWords}: ${passphraseRecipe.words}",
                 value = passphraseRecipe.words.toFloat(),
-                range = 3f..12f,
-                steps = 8,
+                range = 6f..16f,
+                steps = 9,
                 onValueChange = { passphraseRecipe = passphraseRecipe.copy(words = it.toInt()) }
             )
             ToggleRow(strings.generatorCapitalize, passphraseRecipe.capitalize) {

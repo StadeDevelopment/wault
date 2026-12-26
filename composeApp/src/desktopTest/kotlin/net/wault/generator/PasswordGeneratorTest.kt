@@ -81,4 +81,11 @@ class PasswordGeneratorTest {
         val recipe = PasswordRecipe(length = 10, uppercase = false, symbols = false, digits = false)
         assertEquals(10 * 4.7004, generator.entropyBits(recipe), 0.01)
     }
+
+    @Test
+    fun `the default passphrase is as strong as six diceware words`() {
+        val recipe = PassphraseRecipe()
+        assertTrue(generator.entropyBits(recipe) >= 77.0, "${generator.entropyBits(recipe)}")
+        assertEquals(recipe.words, generator.passphrase(recipe).split(recipe.separator).size)
+    }
 }

@@ -30,8 +30,10 @@ data class PasswordRecipe(
     }
 }
 
+private const val DEFAULT_WORDS = 10
+
 data class PassphraseRecipe(
-    val words: Int = 5,
+    val words: Int = DEFAULT_WORDS,
     val separator: String = "-",
     val capitalize: Boolean = false,
     val includeNumber: Boolean = false
