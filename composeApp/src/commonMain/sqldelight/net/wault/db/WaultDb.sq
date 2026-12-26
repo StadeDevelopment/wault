@@ -111,6 +111,15 @@ DELETE FROM Item;
 selectAllFolders:
 SELECT * FROM Folder WHERE deleted = 0;
 
+selectAllFoldersIncludingDeleted:
+SELECT * FROM Folder;
+
+selectFoldersChangedSince:
+SELECT * FROM Folder WHERE updatedAt > ? ORDER BY updatedAt ASC;
+
+selectDeletedFolders:
+SELECT * FROM Folder WHERE deleted = 1;
+
 selectFolder:
 SELECT * FROM Folder WHERE id = ?;
 

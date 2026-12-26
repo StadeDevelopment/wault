@@ -23,6 +23,7 @@ class FolderManager(
     val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
 
     fun load() {
+        resealTombstones()
         val decoded = db.waultDbQueries.selectAllFolders().executeAsList().mapNotNull { row ->
             val generation = codec.generationOf(row.payload) ?: return@mapNotNull null
             val raw = vault.withDataKeyFor(generation) { dataKey ->
@@ -85,9 +86,12 @@ class FolderManager(
         val payload = vault.withDataKey { dataKey ->
             codec.sealFolderName(dataKey, generation, existing.id, revision, "")
         }
-        db.waultDbQueries.upsertFolder(
-            existing.id, payload, revision, existing.createdAt, now, deviceId(), 1L
-        )
+        db.waultDbQueries.transaction {
+            db.waultDbQueries.upsertFolder(
+                existing.id, payload, revision, existing.createdAt, now, deviceId(), 1L
+            )
+            db.waultDbQueries.reopenSyncCursors(now, "")
+        }
         _folders.value = _folders.value.filterNot { it.id == id }
     }
 
@@ -104,14 +108,38 @@ class FolderManager(
                 FolderPayload.encode(folder.name, folder.icon)
             )
         }
-        db.waultDbQueries.upsertFolder(
-            folder.id,
-            payload,
-            folder.revision,
-            folder.createdAt,
-            folder.updatedAt,
-            folder.updatedBy,
-            if (folder.deleted) 1L else 0L
-        )
+        db.waultDbQueries.transaction {
+            db.waultDbQueries.upsertFolder(
+                folder.id,
+                payload,
+                folder.revision,
+                folder.createdAt,
+                folder.updatedAt,
+                folder.updatedBy,
+                if (folder.deleted) 1L else 0L
+            )
+            db.waultDbQueries.reopenSyncCursors(folder.updatedAt, "")
+        }
+    }
+
+    internal fun canOpen(id: String, revision: Long, payload: ByteArray): Boolean {
+        val generation = codec.generationOf(payload) ?: return false
+        return vault.withDataKeyFor(generation) { dataKey ->
+            runCatching { codec.openFolderName(dataKey, SealedRecord(id, revision, payload)) }.isSuccess
+        } ?: false
+    }
+
+    private fun resealTombstones() {
+        val current = vault.keyGeneration()
+        db.waultDbQueries.transaction {
+            db.waultDbQueries.selectDeletedFolders().executeAsList()
+                .filter { codec.generationOf(it.payload) != current }
+                .forEach { row ->
+                    val payload = vault.withDataKey { codec.sealFolderName(it, current, row.id, row.revision, "") }
+                    db.waultDbQueries.upsertFolder(
+                        row.id, payload, row.revision, row.createdAt, row.updatedAt, row.updatedBy, row.deleted
+                    )
+                }
+        }
     }
 }

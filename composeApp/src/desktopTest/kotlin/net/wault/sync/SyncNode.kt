@@ -6,6 +6,7 @@ import net.wault.crypto.platformCrypto
 import net.wault.crypto.platformPq
 import net.wault.db.WaultDb
 import net.wault.device.DeviceManager
+import net.wault.folder.FolderManager
 import net.wault.item.ItemCodec
 import net.wault.item.ItemManager
 import net.wault.security.FileVault
@@ -53,8 +54,9 @@ internal class SyncNode(
     val codec = ItemCodec(crypto)
     val devices by lazy { DeviceManager(db, crypto, secretBox, "test", label, clock) }
     val items by lazy { ItemManager(db, crypto, vault, codec, { devices.localDevice().id }, clock) }
+    val folders by lazy { FolderManager(db, crypto, vault, codec, { devices.localDevice().id }, clock) }
     val sessions by lazy { DeviceSessions(db, crypto, pq, devices, secretBox, clock) }
-    val engine by lazy { SyncEngine(db, crypto, items, clock) }
+    val engine by lazy { SyncEngine(db, crypto, items, folders, clock) }
     val rotation by lazy { VaultRotation(db, vault, codec, secretBox) }
     val pairing = PairingService(crypto)
     val transports = ConnectionRegistry()

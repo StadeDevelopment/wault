@@ -88,14 +88,15 @@ class VaultRotation(
                 items += 1
             }
 
-            db.waultDbQueries.selectAllFolders().executeAsList().forEach { row ->
+            db.waultDbQueries.selectAllFoldersIncludingDeleted().executeAsList().forEach { row ->
                 val generation = codec.generationOf(row.payload)
                 if (generation == newGeneration) return@forEach
-                if (generation == null) {
+                val deleted = row.deleted != 0L
+                if (generation == null && !deleted) {
                     failures.add("folder:${row.id}")
                     return@forEach
                 }
-                val name = vault.withDataKeyFor(generation) { key ->
+                val name = if (deleted) "" else vault.withDataKeyFor(checkNotNull(generation)) { key ->
                     runCatching {
                         codec.openFolderName(key, SealedRecord(row.id, row.revision, row.payload))
                     }.getOrNull()

@@ -162,4 +162,30 @@ class FolderManagerTest {
 
         assertEquals(listOf("Banking"), folders.folders.value.map { it.name })
     }
+
+    @Test
+    fun `a deleted folder moves to the new key with the rest`() {
+        val removed = folders.create("Removed")
+        folders.delete(removed.id)
+        assertTrue(rotation.rotate()!!.succeeded)
+        val row = db.waultDbQueries.selectFolder(removed.id).executeAsOne()
+        assertEquals(vault.keyGeneration(), codec.generationOf(row.payload))
+        assertTrue(folders.canOpen(row.id, row.revision, row.payload))
+    }
+
+    @Test
+    fun `a tombstone left behind by an earlier rotation is resealed on load`() {
+        val removed = folders.create("Removed")
+        folders.delete(removed.id)
+        val stale = db.waultDbQueries.selectFolder(removed.id).executeAsOne()
+        repeat(2) { assertTrue(rotation.rotate()!!.succeeded) }
+        db.waultDbQueries.upsertFolder(
+            stale.id, stale.payload, stale.revision, stale.createdAt, stale.updatedAt, stale.updatedBy, stale.deleted
+        )
+        folders.load()
+        val row = db.waultDbQueries.selectFolder(removed.id).executeAsOne()
+        assertTrue(folders.canOpen(row.id, row.revision, row.payload))
+        assertEquals(1L, row.deleted)
+        assertEquals(emptyList(), folders.folders.value)
+    }
 }

@@ -121,7 +121,7 @@ class AppContainer(
     val totp = Totp(crypto)
     val pairing = PairingService(crypto)
     val sessions = DeviceSessions(db, crypto, pq, devices, secretBox, clock)
-    val engine = SyncEngine(db, crypto, items, clock)
+    val engine = SyncEngine(db, crypto, items, folders, clock)
     val rotation = VaultRotation(db, vault, codec, secretBox)
 
     val transportSettings = TransportSettings(db)
