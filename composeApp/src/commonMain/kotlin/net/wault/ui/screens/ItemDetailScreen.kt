@@ -222,10 +222,31 @@ fun ItemDetailScreen(
                 is ItemContent.Note -> Unit
             }
 
+            item.content.customFields.forEach { field ->
+                if (field.concealed) {
+                    SecretField(container.clipboard, field.name, field.value, revealed) { revealed = !revealed }
+                } else {
+                    CopyableField(container.clipboard, field.name, field.value)
+                }
+            }
+
             if (item.content.notes.isNotBlank()) {
                 Spacer(Modifier.height(16.dp))
                 Text(strings.fieldNotes, style = MaterialTheme.typography.labelMedium)
                 Text(item.content.notes, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            (item.content as? ItemContent.Login)?.passwordHistory?.takeIf { it.isNotEmpty() }?.let { history ->
+                Spacer(Modifier.height(16.dp))
+                history.forEachIndexed { index, entry ->
+                    SecretField(
+                        clipboard = container.clipboard,
+                        label = if (index == 0) strings.passwordHistory else "",
+                        value = entry.password,
+                        revealed = revealed,
+                        onToggleReveal = { revealed = !revealed }
+                    )
+                }
             }
 
             Spacer(Modifier.height(32.dp))

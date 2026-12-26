@@ -73,28 +73,20 @@ class ItemManager(
         return item
     }
 
-    fun update(id: String, transform: (ItemContent) -> ItemContent): VaultItem? {
-        val existing = _items.value.firstOrNull { it.id == id } ?: return null
-        val updated = existing.copy(
-            content = transform(existing.content),
-            updatedAt = clock(),
-            revision = existing.revision + 1,
-            updatedBy = deviceId()
-        )
-        persist(updated)
-        _items.value = _items.value.map { if (it.id == id) updated else it }.sortedBy { it.title.lowercase() }
-        return updated
-    }
+    fun update(id: String, transform: (ItemContent) -> ItemContent): VaultItem? =
+        mutate(id) { item, now -> item.copy(content = recordingOldPassword(item.content, transform(item.content), now)) }
 
     fun changePassword(id: String, newPassword: String): VaultItem? = update(id) { content ->
-        if (content !is ItemContent.Login) return@update content
-        val now = clock()
-        val history = if (content.password.isEmpty()) {
-            content.passwordHistory
-        } else {
-            (listOf(PasswordHistoryEntry(content.password, now)) + content.passwordHistory).take(MAX_HISTORY)
-        }
-        content.copy(password = newPassword, passwordHistory = history, passwordChangedAt = now)
+        if (content is ItemContent.Login) content.copy(password = newPassword) else content
+    }
+
+    private fun recordingOldPassword(previous: ItemContent, next: ItemContent, now: Long): ItemContent {
+        if (previous !is ItemContent.Login || next !is ItemContent.Login || previous.password == next.password) return next
+        val replaced = listOf(PasswordHistoryEntry(previous.password, now)).filter { it.password.isNotEmpty() }
+        return next.copy(
+            passwordHistory = (replaced + previous.passwordHistory).take(MAX_HISTORY),
+            passwordChangedAt = now
+        )
     }
 
     fun delete(id: String) {
@@ -122,18 +114,19 @@ class ItemManager(
         _items.value = _items.value.filterNot { it.id == id }
     }
 
-    fun moveToFolder(id: String, folderId: String?): VaultItem? = mutate(id) { it.copy(folderId = folderId) }
+    fun moveToFolder(id: String, folderId: String?): VaultItem? = mutate(id) { item, _ -> item.copy(folderId = folderId) }
 
-    fun setFavorite(id: String, favorite: Boolean): VaultItem? = mutate(id) { it.copy(favorite = favorite) }
+    fun setFavorite(id: String, favorite: Boolean): VaultItem? = mutate(id) { item, _ -> item.copy(favorite = favorite) }
 
     fun clearFolder(folderId: String) {
         _items.value.filter { it.folderId == folderId }.forEach { moveToFolder(it.id, null) }
     }
 
-    private fun mutate(id: String, transform: (VaultItem) -> VaultItem): VaultItem? {
+    private fun mutate(id: String, transform: (VaultItem, Long) -> VaultItem): VaultItem? {
         val existing = _items.value.firstOrNull { it.id == id } ?: return null
-        val updated = transform(existing).copy(
-            updatedAt = clock(),
+        val now = clock()
+        val updated = transform(existing, now).copy(
+            updatedAt = now,
             revision = existing.revision + 1,
             updatedBy = deviceId()
         )
