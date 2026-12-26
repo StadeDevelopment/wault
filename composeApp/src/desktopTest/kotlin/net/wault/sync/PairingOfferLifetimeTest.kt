@@ -31,7 +31,7 @@ class PairingOfferLifetimeTest {
             host.vault.setup("synthetic host")
             host.transports.register(synthetic)
             val controller = PairingController(
-                PairingProtocol(host.pairing, host.devices, host.vault),
+                PairingProtocol(host.pairing, host.devices, host.vault, host.rotation),
                 host.pairing, host.devices, host.vault, host.transports, host.service
             )
             controller.startHosting()
@@ -182,7 +182,7 @@ class PairingOfferLifetimeTest {
             val shown = CompletableDeferred<String>()
             val hostSubmitted = CompletableDeferred<Unit>()
             val remote = async {
-                PairingProtocol(guest.pairing, guest.devices, guest.vault)
+                PairingProtocol(guest.pairing, guest.devices, guest.vault, guest.rotation)
                     .join(right, offer, response, "synthetic guest") { code ->
                         shown.complete(code)
                         hostSubmitted.await()

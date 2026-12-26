@@ -41,7 +41,7 @@ class PairingAnnouncementTest {
             host.vault.setup("synthetic host")
             host.transports.register(lan)
             val controller = PairingController(
-                PairingProtocol(host.pairing, host.devices, host.vault),
+                PairingProtocol(host.pairing, host.devices, host.vault, host.rotation),
                 host.pairing, host.devices, host.vault, host.transports, host.service
             )
             test(host, lan, controller)

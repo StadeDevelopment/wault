@@ -37,7 +37,7 @@ class PairingSasOrderingEvidenceTest {
         return node
     }
 
-    private fun protocolFor(node: SyncNode) = PairingProtocol(node.pairing, node.devices, node.vault)
+    private fun protocolFor(node: SyncNode) = PairingProtocol(node.pairing, node.devices, node.vault, node.rotation)
 
     private fun offerFor(node: SyncNode, vaultId: String) =
         node.pairing.createOffer(vaultId, node.devices.localDevice(), null, "lan://127.0.0.1:1")

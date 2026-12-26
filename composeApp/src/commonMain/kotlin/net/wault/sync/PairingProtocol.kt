@@ -5,6 +5,7 @@ import net.wault.crypto.RatchetSerializer
 import net.wault.crypto.RatchetSnapshot
 import net.wault.device.DeviceManager
 import net.wault.security.Vault
+import net.wault.security.VaultRotation
 import net.wault.transport.Connection
 import net.wault.transport.handshakeLinkBinding
 import kotlinx.coroutines.async
@@ -74,6 +75,7 @@ class PairingProtocol(
     private val pairing: PairingService,
     private val devices: DeviceManager,
     private val vault: Vault,
+    private val rotation: VaultRotation,
     private val localItemCount: () -> Int = { 0 }
 ) {
     private val json = Json { encodeDefaults = true }
@@ -88,7 +90,8 @@ class PairingProtocol(
         val metadata = receive(connection, STEP_TIMEOUT_MS) ?: return PairingOutcome.TimedOut
         val peer = pairing.decodeMetadata(metadata)
             ?: return PairingOutcome.Failed("Update both devices to Wault pairing v2")
-        if (!eligible(myOffer, peer)) return PairingOutcome.Failed("This device cannot be paired")
+        val returning = sameVault(myOffer, peer) && devices.matchesRevokedRecord(peer)
+        if (!returning && !eligible(myOffer, peer)) return PairingOutcome.Failed("This device cannot be paired")
         if (!admit()) return PairingOutcome.Failed("This pairing offer is no longer available")
         val exchange = pairing.hybrid(devices.localDevice(), myOffer, peer, HybridRole.Host, connection.handshakeLinkBinding())
         try {
@@ -147,6 +150,9 @@ class PairingProtocol(
         masterPassword: String?,
         confirm: suspend (String) -> Boolean
     ): PairingOutcome {
+        if (devices.matchesRevokedRecord(peerOffer)) {
+            return PairingOutcome.Failed("You removed that device here. Show the code on this device and scan it with the other one")
+        }
         if (!eligible(myOffer, peerOffer)) return PairingOutcome.Failed("This device cannot be paired")
         val rePairing = devices.matchesPairingRecord(peerOffer)
         if (!rePairing && (masterPassword == null || localItemCount() > 0 || !devices.canAdoptPairedVault())) {
@@ -197,8 +203,7 @@ class PairingProtocol(
                         try {
                             persistence.withLock {
                                 if (rePairing) {
-                                    if (!devices.matchesPairingRecord(peerOffer) || vault.keyGeneration() != generation ||
-                                        !vault.withDataKey { pairing.verifyReceipt(it, dataKey) }
+                                    if (!devices.matchesPairingRecord(peerOffer) || !holdsDataKey(dataKey, generation)
                                     ) return PairingOutcome.Failed("Existing vault key differs. Keep both vaults and recover before re-pairing")
                                     devices.rememberHybrid(peerOffer, root, remote.ratchetKem, state, false, generation)
                                 } else {
@@ -287,8 +292,16 @@ class PairingProtocol(
 
     private class HostProofArrived(val proof: ByteArray?)
 
+    private fun holdsDataKey(dataKey: ByteArray, generation: Int): Boolean {
+        if (generation > vault.keyGeneration()) return rotation.adopt(dataKey, generation)?.succeeded == true
+        return generation == vault.keyGeneration() && vault.withDataKey { pairing.verifyReceipt(it, dataKey) }
+    }
+
+    private fun sameVault(local: PairingOffer, peer: PairingOffer): Boolean =
+        local.vaultId == peer.vaultId && local.deviceId != peer.deviceId
+
     private fun eligible(local: PairingOffer, peer: PairingOffer): Boolean =
-        local.vaultId == peer.vaultId && local.deviceId != peer.deviceId &&
+        sameVault(local, peer) &&
             (!devices.hasPairingRecord(peer.deviceId) || devices.matchesPairingRecord(peer))
 
     private fun snapshot(result: HybridPairingResult, proof: ByteArray): ByteArray =

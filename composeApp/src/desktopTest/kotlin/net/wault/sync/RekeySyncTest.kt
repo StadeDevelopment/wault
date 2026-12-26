@@ -46,9 +46,9 @@ class RekeySyncTest {
         val relay = PairingCodeRelay()
         val (a, b) = connectedPipes()
         val outcomes = listOf(
-            scope.async { PairingProtocol(host.pairing, host.devices, host.vault).host(a, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
+            scope.async { PairingProtocol(host.pairing, host.devices, host.vault, host.rotation).host(a, hostOffer, enterJoinerCode = relay.hostEntersShownCode) },
             scope.async {
-                PairingProtocol(joiner.pairing, joiner.devices, joiner.vault)
+                PairingProtocol(joiner.pairing, joiner.devices, joiner.vault, joiner.rotation)
                     .join(b, hostOffer, joinerOffer, "master password for ${joiner.label}", relay.joinerApproves)
             }
         ).awaitAll()

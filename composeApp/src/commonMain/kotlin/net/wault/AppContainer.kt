@@ -223,7 +223,7 @@ class AppContainer(
         clock = clock
     )
 
-    val pairingProtocol = PairingProtocol(pairing, devices, vault) { items.items.value.size }
+    val pairingProtocol = PairingProtocol(pairing, devices, vault, rotation) { items.items.value.size }
 
     val pairingController = PairingController(
         protocol = pairingProtocol,

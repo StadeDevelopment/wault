@@ -149,9 +149,16 @@ class DeviceManager(
 
     internal fun matchesPairingRecord(offer: net.wault.sync.PairingOffer): Boolean {
         val row = db.waultDbQueries.selectDevice(offer.deviceId).executeAsOneOrNull() ?: return false
-        return row.revoked == 0L && row.signingKey.contentEquals(offer.signingKey) &&
-            row.agreementKey.contentEquals(offer.agreementKey)
+        return row.revoked == 0L && belongsTo(row, offer)
     }
+
+    internal fun matchesRevokedRecord(offer: net.wault.sync.PairingOffer): Boolean {
+        val row = db.waultDbQueries.selectDevice(offer.deviceId).executeAsOneOrNull() ?: return false
+        return row.revoked != 0L && belongsTo(row, offer)
+    }
+
+    private fun belongsTo(row: net.wault.db.Device, offer: net.wault.sync.PairingOffer): Boolean =
+        row.signingKey.contentEquals(offer.signingKey) && row.agreementKey.contentEquals(offer.agreementKey)
 
     internal fun rememberHybrid(
         offer: net.wault.sync.PairingOffer,
@@ -166,7 +173,7 @@ class DeviceManager(
         val queries = db.waultDbQueries
         queries.transaction {
             val existing = queries.selectDevice(id).executeAsOneOrNull()
-            check(existing == null || matchesPairingRecord(offer))
+            check(existing == null || belongsTo(existing, offer))
             val record = byteArrayOf(2) + rootKey + ratchetKem
             val sealedRoot = try {
                 secretBox.seal(SecretBox.DEVICE_ROOT, id, record)

@@ -37,7 +37,7 @@ class PairingProtocolTest {
     }
 
     private fun protocolFor(node: SyncNode) =
-        PairingProtocol(node.pairing, node.devices, node.vault)
+        PairingProtocol(node.pairing, node.devices, node.vault, node.rotation)
 
     private fun offerFor(node: SyncNode, vaultId: String) =
         node.pairing.createOffer(vaultId, node.devices.localDevice(), null, "lan://127.0.0.1:1")
@@ -388,5 +388,90 @@ class PairingProtocolTest {
     fun `garbage is not accepted as a pairing code`() = runTest {
         val host = newNode("host", this)
         assertNull(host.pairing.decodeOffer("https://example.com/not-a-pairing-code"))
+    }
+
+    private suspend fun CoroutineScope.pairAgain(host: SyncNode, joiner: SyncNode): List<PairingOutcome> {
+        val vaultId = host.vault.vaultId()!!
+        val hostOffer = offerFor(host, vaultId)
+        val joinerOffer = offerFor(joiner, vaultId)
+        val relay = PairingCodeRelay()
+        val (a, b) = connectedPipes()
+        val hosting = async { protocolFor(host).host(a, hostOffer, enterJoinerCode = relay.hostEntersShownCode) }
+        val joining = async {
+            protocolFor(joiner).join(b, hostOffer, joinerOffer, null, relay.joinerApproves).also { outcome ->
+                if (outcome is PairingOutcome.Failed) b.close()
+            }
+        }
+        return listOf(joining.await(), runCatching { hosting.await() }.getOrElse { PairingOutcome.Failed("closed") })
+    }
+
+    private suspend fun CoroutineScope.synchronise(left: SyncNode, right: SyncNode): Boolean {
+        val (a, b) = connectedPipes()
+        return listOf(
+            async { left.service.exchange(a, right.deviceId, true) },
+            async { right.service.exchange(b, left.deviceId, false) }
+        ).awaitAll().all { it }
+    }
+
+    @Test
+    fun `a removed device can be paired again and catches up`() = runTest {
+        val owner = newNode("owner", this)
+        val returning = newNode("returning", this)
+        returning.vault.adoptDataKey(owner.vault.withDataKey { it.copyOf() }, "master password for returning")
+        pair(owner, returning)
+        listOf(owner, returning).forEach { it.items.load() }
+        assertTrue(pairAgain(owner, returning).all { it is PairingOutcome.Paired })
+        owner.items.create(ItemContent.Note(title = "before", body = ""))
+        assertTrue(synchronise(owner, returning))
+
+        owner.devices.revoke(returning.deviceId)
+        assertTrue(owner.rotation.rotate()!!.succeeded)
+        owner.items.load()
+        owner.items.create(ItemContent.Note(title = "while away", body = ""))
+        returning.items.create(ItemContent.Note(title = "made away", body = ""))
+        assertNull(owner.devices.peer(returning.deviceId))
+
+        val outcomes = pairAgain(owner, returning)
+        assertTrue(outcomes.all { it is PairingOutcome.Paired }, "$outcomes")
+        assertEquals(owner.vault.keyGeneration(), returning.vault.keyGeneration())
+        assertContentEquals(owner.vault.withDataKey { it.copyOf() }, returning.vault.withDataKey { it.copyOf() })
+        returning.items.load()
+        assertTrue(synchronise(returning, owner))
+        val expected = setOf("before", "while away", "made away")
+        assertEquals(expected, owner.items.items.value.map { it.title }.toSet())
+        assertEquals(expected, returning.items.items.value.map { it.title }.toSet())
+    }
+
+    @Test
+    fun `a removed device cannot hand its old key back`() = runTest {
+        val owner = newNode("owner", this)
+        val removed = newNode("removed", this)
+        removed.vault.adoptDataKey(owner.vault.withDataKey { it.copyOf() }, "master password for removed")
+        pair(owner, removed)
+        owner.devices.revoke(removed.deviceId)
+        assertTrue(owner.rotation.rotate()!!.succeeded)
+        val key = owner.vault.withDataKey { it.copyOf() }
+        val vaultId = owner.vault.vaultId()!!
+        val outcome = protocolFor(owner).join(
+            connectedPipes().first, offerFor(removed, vaultId), offerFor(owner, vaultId), null
+        ) { true }
+        assertIs<PairingOutcome.Failed>(outcome)
+        assertContentEquals(key, owner.vault.withDataKey { it.copyOf() })
+        assertNull(owner.devices.peer(removed.deviceId))
+    }
+
+    @Test
+    fun `an unknown device cannot use the identity of a removed one`() = runTest {
+        val owner = newNode("owner", this)
+        val removed = newNode("removed", this)
+        val stranger = newNode("stranger", this)
+        pair(owner, removed)
+        owner.devices.revoke(removed.deviceId)
+        val vaultId = owner.vault.vaultId()!!
+        val forged = offerFor(stranger, vaultId).copy(deviceId = removed.deviceId)
+        val (a, b) = connectedPipes()
+        val hosting = async { protocolFor(owner).host(a, offerFor(owner, vaultId)) { null } }
+        b.send(stranger.pairing.encodeMetadata(forged))
+        assertIs<PairingOutcome.Failed>(hosting.await())
     }
 }
