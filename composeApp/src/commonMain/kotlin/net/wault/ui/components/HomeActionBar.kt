@@ -346,7 +346,7 @@ private fun HomeAction(
                 translationY = (1f - pop) * 26.dp.toPx()
                 rotationZ = (1f - pop) * 22f
             }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 2.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
