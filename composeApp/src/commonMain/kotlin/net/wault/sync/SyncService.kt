@@ -329,7 +329,8 @@ class SyncService(
             devices.markKeyGeneration(peerId, myGeneration)
         }
 
-        if (!sendSealed(connection, peerId, engine.buildPush(peerId, myGeneration))) return false
+        val push = engine.preparePush(peerId, myGeneration)
+        if (!sendSealed(connection, peerId, push.message)) return false
 
         when (val response = receiveSealed(connection, peerId)) {
             is SyncMessage.Push -> {
@@ -339,7 +340,7 @@ class SyncService(
                 }
                 absorb(response, peerId)
                 sendSealed(connection, peerId, SyncMessage.Ack(response.envelopeId, response.highWaterMark))
-                engine.recordAck(peerId, engine.localHighWaterMark())
+                engine.completePush(peerId, push, response.deltas)
                 return true
             }
 
@@ -385,17 +386,19 @@ class SyncService(
 
         absorb(theirPush, peerId)
 
-        if (!sendSealed(connection, peerId, engine.buildPush(peerId, myGeneration))) return false
+        val push = engine.preparePush(peerId, myGeneration)
+        if (!sendSealed(connection, peerId, push.message)) return false
 
         val ack = receiveSealed(connection, peerId) as? SyncMessage.Ack ?: return false
-        engine.recordAck(peerId, ack.acknowledgedUpTo)
+        if (ack.envelopeId != push.message.envelopeId) return false
+        engine.completePush(peerId, push, theirPush.deltas)
         devices.markKeyGeneration(peerId, myGeneration)
         return true
     }
 
     private fun absorb(push: SyncMessage.Push, peerId: String) {
         if (!engine.isDuplicate(push.envelopeId)) {
-            engine.applyIncoming(push.deltas)
+            engine.applyIncoming(push.deltas, peerId)
             engine.markProcessed(push.envelopeId, peerId)
         }
         engine.recordPulled(peerId, push.highWaterMark)

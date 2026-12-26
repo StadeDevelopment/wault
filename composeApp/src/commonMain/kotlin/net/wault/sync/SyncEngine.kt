@@ -2,6 +2,7 @@ package net.wault.sync
 
 import net.wault.crypto.CryptoApi
 import net.wault.crypto.toHex
+import net.wault.db.Item
 import net.wault.db.WaultDb
 import net.wault.item.ItemManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,11 @@ data class SyncStatus(
     val pendingDeltas: Int = 0
 )
 
+private const val CURSOR_FORMAT_KEY = "sync.cursorFormat"
+private const val CURSOR_FORMAT = "1"
+
+class PreparedPush(val message: SyncMessage.Push, val since: Long)
+
 class SyncEngine(
     private val db: WaultDb,
     private val crypto: CryptoApi,
@@ -28,101 +34,87 @@ class SyncEngine(
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
     fun localDeltasSince(sinceUpdatedAt: Long): List<RecordDelta> =
-        db.waultDbQueries.selectItemsChangedSince(sinceUpdatedAt).executeAsList().map { row ->
-            RecordDelta(
-                kind = RecordKind.Item,
-                id = row.id,
-                payload = row.payload,
-                revision = row.revision,
-                createdAt = row.createdAt,
-                updatedAt = row.updatedAt,
-                updatedBy = row.updatedBy,
-                deleted = row.deleted != 0L
-            )
-        }
+        db.waultDbQueries.selectItemsChangedSince(sinceUpdatedAt).executeAsList().map(Item::toDelta)
 
     fun localSnapshot(): Map<String, RecordDelta> =
-        db.waultDbQueries.selectAllItemsIncludingDeleted().executeAsList().associate { row ->
-            val delta = RecordDelta(
-                kind = RecordKind.Item,
-                id = row.id,
-                payload = row.payload,
-                revision = row.revision,
-                createdAt = row.createdAt,
-                updatedAt = row.updatedAt,
-                updatedBy = row.updatedBy,
-                deleted = row.deleted != 0L
-            )
-            MergeEngine.key(delta) to delta
-        }
+        db.waultDbQueries.selectAllItemsIncludingDeleted().executeAsList().map(Item::toDelta).associateBy(MergeEngine::key)
 
-    fun applyIncoming(deltas: List<RecordDelta>): MergeOutcome {
-        val outcome = MergeEngine.merge(localSnapshot(), deltas)
-        if (outcome.applied.isEmpty()) return outcome
-
-        db.waultDbQueries.transaction {
-            for (delta in outcome.applied) {
-                when (delta.kind) {
-                    RecordKind.Item -> db.waultDbQueries.upsertItem(
-                        delta.id,
-                        delta.payload,
-                        delta.revision,
-                        delta.createdAt,
-                        delta.updatedAt,
-                        delta.updatedBy,
-                        if (delta.deleted) 1L else 0L
-                    )
-                    RecordKind.Folder -> db.waultDbQueries.upsertFolder(
-                        delta.id,
-                        delta.payload,
-                        delta.revision,
-                        delta.createdAt,
-                        delta.updatedAt,
-                        delta.updatedBy,
-                        if (delta.deleted) 1L else 0L
-                    )
-                }
+    fun applyIncoming(deltas: List<RecordDelta>, fromPeer: String): MergeOutcome {
+        val outcome = db.waultDbQueries.transactionWithResult {
+            val local = localSnapshot()
+            val readable = deltas.filter { MergeEngine.key(it) !in local || items.canOpen(it.id, it.revision, it.payload) }
+            MergeEngine.merge(local, readable).also { merged ->
+                merged.applied.forEach { store(it) }
+                merged.applied.minOfOrNull { it.updatedAt }?.let { db.waultDbQueries.reopenSyncCursors(it, fromPeer) }
             }
         }
-        items.load()
+        if (outcome.applied.isNotEmpty()) items.load()
         return outcome
     }
 
-    fun buildPush(peerDeviceId: String, generation: Int): SyncMessage.Push {
-        val cursor = db.waultDbQueries.selectSyncCursor(peerDeviceId).executeAsOneOrNull()
-        val since = cursor?.lastPushedRevision ?: 0L
+    private fun store(delta: RecordDelta) {
+        val deleted = if (delta.deleted) 1L else 0L
+        when (delta.kind) {
+            RecordKind.Item -> db.waultDbQueries.upsertItem(
+                delta.id, delta.payload, delta.revision, delta.createdAt, delta.updatedAt, delta.updatedBy, deleted
+            )
+            RecordKind.Folder -> db.waultDbQueries.upsertFolder(
+                delta.id, delta.payload, delta.revision, delta.createdAt, delta.updatedAt, delta.updatedBy, deleted
+            )
+        }
+    }
+
+    fun preparePush(peerDeviceId: String, generation: Int): PreparedPush = db.waultDbQueries.transactionWithResult {
+        reopenEarlierCursors()
+        val since = pushedCursor(peerDeviceId)
         val deltas = localDeltasSince(since)
-        val highWater = deltas.maxOfOrNull { it.updatedAt } ?: since
-        return SyncMessage.Push(
-            envelopeId = newEnvelopeId(),
-            deltas = deltas,
-            highWaterMark = highWater,
-            sentAt = clock(),
-            generation = generation
+        PreparedPush(
+            message = SyncMessage.Push(
+                envelopeId = newEnvelopeId(),
+                deltas = deltas,
+                highWaterMark = deltas.maxOfOrNull { it.updatedAt } ?: since,
+                sentAt = clock(),
+                generation = generation
+            ),
+            since = since
         )
     }
 
-    fun localHighWaterMark(): Long =
-        db.waultDbQueries.selectAllItemsIncludingDeleted().executeAsList().maxOfOrNull { it.updatedAt } ?: 0L
-
-    fun recordAck(peerDeviceId: String, acknowledgedUpTo: Long) {
-        val cursor = db.waultDbQueries.selectSyncCursor(peerDeviceId).executeAsOneOrNull()
-        db.waultDbQueries.upsertSyncCursor(
-            peerDeviceId,
-            cursor?.lastPulledRevision ?: 0L,
-            acknowledgedUpTo
-        )
-        db.waultDbQueries.markDeviceSynced(clock(), peerDeviceId)
+    fun completePush(peerDeviceId: String, push: PreparedPush, received: List<RecordDelta>) {
+        db.waultDbQueries.transaction {
+            val cursor = pushedCursor(peerDeviceId)
+            val known = (push.message.deltas + received).mapTo(HashSet(), ::versionOf)
+            val missed = localDeltasSince(push.since)
+                .filter { it.updatedAt <= push.message.highWaterMark && versionOf(it) !in known }
+                .minOfOrNull { it.updatedAt }
+            val reached = if (missed == null) push.message.highWaterMark else missed - 1
+            movePushedCursor(peerDeviceId, if (cursor < push.since) minOf(cursor, reached) else reached)
+            db.waultDbQueries.markDeviceSynced(clock(), peerDeviceId)
+        }
         _status.value = _status.value.copy(lastSyncedAt = clock(), lastError = null)
     }
 
+    private fun versionOf(delta: RecordDelta) =
+        listOf(MergeEngine.key(delta), delta.revision, delta.updatedAt, delta.updatedBy, delta.deleted)
+
+    private fun pushedCursor(peerDeviceId: String): Long =
+        db.waultDbQueries.selectSyncCursor(peerDeviceId).executeAsOneOrNull()?.lastPushedRevision ?: 0L
+
+    private fun movePushedCursor(peerDeviceId: String, pushedUpTo: Long) {
+        val pulled = db.waultDbQueries.selectSyncCursor(peerDeviceId).executeAsOneOrNull()?.lastPulledRevision ?: 0L
+        db.waultDbQueries.upsertSyncCursor(peerDeviceId, pulled, pushedUpTo)
+    }
+
+    private fun reopenEarlierCursors() {
+        if (db.waultDbQueries.getKv(CURSOR_FORMAT_KEY).executeAsOneOrNull()?.decodeToString() == CURSOR_FORMAT) return
+        db.waultDbQueries.resetPushedCursors()
+        db.waultDbQueries.putKv(CURSOR_FORMAT_KEY, CURSOR_FORMAT.encodeToByteArray())
+    }
+
     fun recordPulled(peerDeviceId: String, pulledUpTo: Long) {
-        val cursor = db.waultDbQueries.selectSyncCursor(peerDeviceId).executeAsOneOrNull()
-        db.waultDbQueries.upsertSyncCursor(
-            peerDeviceId,
-            pulledUpTo,
-            cursor?.lastPushedRevision ?: 0L
-        )
+        db.waultDbQueries.transaction {
+            db.waultDbQueries.upsertSyncCursor(peerDeviceId, pulledUpTo, pushedCursor(peerDeviceId))
+        }
     }
 
     fun isDuplicate(envelopeId: String): Boolean =
@@ -144,3 +136,14 @@ class SyncEngine(
 
     fun newEnvelopeId(): String = crypto.randomBytes(16).toHex()
 }
+
+private fun Item.toDelta() = RecordDelta(
+    kind = RecordKind.Item,
+    id = id,
+    payload = payload,
+    revision = revision,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    updatedBy = updatedBy,
+    deleted = deleted != 0L
+)

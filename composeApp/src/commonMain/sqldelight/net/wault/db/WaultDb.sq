@@ -197,6 +197,12 @@ SELECT * FROM SyncCursor WHERE deviceId = ?;
 upsertSyncCursor:
 INSERT OR REPLACE INTO SyncCursor(deviceId, lastPulledRevision, lastPushedRevision) VALUES (?, ?, ?);
 
+reopenSyncCursors:
+UPDATE SyncCursor SET lastPushedRevision = :updatedAt - 1 WHERE lastPushedRevision >= :updatedAt AND deviceId != :exceptDeviceId;
+
+resetPushedCursors:
+UPDATE SyncCursor SET lastPushedRevision = 0;
+
 wipeSyncCursors:
 DELETE FROM SyncCursor;
 

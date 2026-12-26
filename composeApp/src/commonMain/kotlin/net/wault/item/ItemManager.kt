@@ -115,7 +115,10 @@ class ItemManager(
                 )
             )
         }
-        db.waultDbQueries.markItemDeleted(tombstone, revision, now, deviceId(), id)
+        db.waultDbQueries.transaction {
+            db.waultDbQueries.markItemDeleted(tombstone, revision, now, deviceId(), id)
+            db.waultDbQueries.reopenSyncCursors(now, "")
+        }
         _items.value = _items.value.filterNot { it.id == id }
     }
 
@@ -140,6 +143,13 @@ class ItemManager(
         return updated
     }
 
+    internal fun canOpen(id: String, revision: Long, payload: ByteArray): Boolean {
+        val generation = codec.generationOf(payload) ?: return false
+        return vault.withDataKeyFor(generation) { dataKey ->
+            runCatching { codec.openItem(dataKey, SealedRecord(id, revision, payload)) }.isSuccess
+        } ?: false
+    }
+
     fun byId(id: String): VaultItem? = _items.value.firstOrNull { it.id == id }
 
     fun purgeTombstonesOlderThan(cutoffMillis: Long) {
@@ -149,15 +159,18 @@ class ItemManager(
     private fun persist(item: VaultItem) {
         val generation = vault.keyGeneration()
         val payload = vault.withDataKey { dataKey -> codec.sealItem(dataKey, generation, item) }
-        db.waultDbQueries.upsertItem(
-            item.id,
-            payload,
-            item.revision,
-            item.createdAt,
-            item.updatedAt,
-            item.updatedBy,
-            if (item.deleted) 1L else 0L
-        )
+        db.waultDbQueries.transaction {
+            db.waultDbQueries.upsertItem(
+                item.id,
+                payload,
+                item.revision,
+                item.createdAt,
+                item.updatedAt,
+                item.updatedBy,
+                if (item.deleted) 1L else 0L
+            )
+            db.waultDbQueries.reopenSyncCursors(item.updatedAt, "")
+        }
     }
 
     private fun newId(): String = crypto.randomBytes(16).toHex()
