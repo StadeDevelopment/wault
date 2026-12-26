@@ -147,6 +147,7 @@ private fun useDynamicColor(): Boolean = isDynamicColorSupported && UiSettings.d
 @Composable
 fun WaultTheme(content: @Composable () -> Unit) {
     val dark = isWaultDarkTheme()
+    MatchSystemBars(dark)
     val dynamicScheme = if (useDynamicColor()) platformDynamicColorScheme(dark) else null
     MaterialTheme(
         colorScheme = dynamicScheme ?: if (dark) DarkColors else LightColors,
