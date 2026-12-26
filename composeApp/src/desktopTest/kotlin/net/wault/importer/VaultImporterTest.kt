@@ -1,5 +1,8 @@
 package net.wault.importer
 
+import net.wault.item.TotpSecret
+import net.wault.item.TotpAlgorithm
+import net.wault.item.CustomField
 import net.wault.item.ItemContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -207,5 +210,39 @@ class VaultImporterTest {
 
         val login = assertIs<ItemContent.Login>(VaultImporter.preview(csv).items.single().content)
         assertEquals("line one\nline two", login.notes)
+    }
+
+    @Test
+    fun `bitwarden custom fields are kept`() {
+        val csv = "folder,favorite,type,name,notes,fields,login_uri,login_username,login_password,login_totp\n" +
+            ",0,login,Bank,,\"Customer number: 12345\nPin: 98:76: x\n\nFlag\",https://bank.example,user,pw,\n" +
+            ",0,note,Codes,body,Site: example,,,,"
+        val items = VaultImporter.preview(csv).items
+        assertEquals(
+            listOf(CustomField("Customer number", "12345"), CustomField("Pin", "98:76: x"), CustomField("Flag", "")),
+            items[0].content.customFields
+        )
+        assertEquals(listOf(CustomField("Site", "example")), items[1].content.customFields)
+    }
+
+    @Test
+    fun `lastpass one time codes are kept`() {
+        val csv = "url,username,password,totp,extra,name,grouping,fav\n" +
+            "https://bank.example,user,pw,JBSWY3DPEHPK3PXP,,Bank,Finance,0"
+        val preview = VaultImporter.preview(csv)
+        assertEquals(ImportFormat.LastPass, preview.format)
+        assertEquals("JBSWY3DPEHPK3PXP", assertIs<ItemContent.Login>(preview.items.single().content).totp?.secret)
+    }
+
+    @Test
+    fun `keepass one time codes keep their settings`() {
+        val csv = "Group,Title,Username,Password,URL,Notes,TOTP\n" +
+            "Home,Router,admin,pw,http://router.example,,otpauth://totp/Router:admin?secret=JBSWY3DPEHPK3PXP&digits=8&algorithm=SHA256&period=60"
+        val preview = VaultImporter.preview(csv)
+        assertEquals(ImportFormat.KeePass, preview.format)
+        assertEquals(
+            TotpSecret("JBSWY3DPEHPK3PXP", "Router", "admin", 8, 60, TotpAlgorithm.Sha256),
+            assertIs<ItemContent.Login>(preview.items.single().content).totp
+        )
     }
 }

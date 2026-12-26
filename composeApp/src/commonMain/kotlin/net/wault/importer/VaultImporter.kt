@@ -1,5 +1,6 @@
 package net.wault.importer
 
+import net.wault.item.CustomField
 import net.wault.item.ItemContent
 import net.wault.item.MatchableUri
 import net.wault.item.TotpSecret
@@ -89,6 +90,7 @@ object VaultImporter {
         val title = get("name")
         if (title.isBlank()) return null
         val notes = get("notes")
+        val customFields = customFieldsFrom(get("fields"))
         val folder = get("folder").takeIf { it.isNotBlank() }
         val favorite = get("favorite").let { it == "1" || it.equals("true", ignoreCase = true) }
 
@@ -101,11 +103,12 @@ object VaultImporter {
                 expiryMonth = get("card_expmonth").toIntOrNull(),
                 expiryYear = get("card_expyear").toIntOrNull(),
                 securityCode = get("card_code"),
-                notes = notes
+                notes = notes,
+                customFields = customFields
             )
 
             type.equals("note", ignoreCase = true) || type.equals("securenote", ignoreCase = true) ->
-                ItemContent.Note(title = title, body = notes)
+                ItemContent.Note(title = title, body = notes, customFields = customFields)
 
             type.equals("identity", ignoreCase = true) -> ItemContent.Identity(
                 title = title,
@@ -118,7 +121,8 @@ object VaultImporter {
                 city = get("identity_city"),
                 postalCode = get("identity_postalcode"),
                 country = get("identity_country"),
-                notes = notes
+                notes = notes,
+                customFields = customFields
             )
 
             else -> ItemContent.Login(
@@ -127,7 +131,8 @@ object VaultImporter {
                 password = get("login_password"),
                 totp = totpFrom(get("login_totp")),
                 uris = urisFrom(get("login_uri")),
-                notes = notes
+                notes = notes,
+                customFields = customFields
             )
         }
         return ImportedItem(content, folder, favorite)
@@ -167,6 +172,7 @@ object VaultImporter {
                 title = title,
                 username = get(usernameKey),
                 password = get(passwordKey),
+                totp = totpFrom(get("totp")),
                 uris = urisFrom(get(urlKey)),
                 notes = notesKey?.let { get(it) }.orEmpty()
             ),
@@ -180,6 +186,11 @@ object VaultImporter {
             .map { it.trim() }
             .filter { it.isNotEmpty() && it != "http://" && it != "https://" }
             .map { MatchableUri(it) }
+
+    private fun customFieldsFrom(raw: String): List<CustomField> =
+        raw.lines().filter { it.isNotBlank() }.map { line ->
+            CustomField(name = line.substringBefore(": ").trim(), value = line.substringAfter(": ", "").trim())
+        }
 
     private fun totpFrom(raw: String): TotpSecret? {
         val value = raw.trim()
