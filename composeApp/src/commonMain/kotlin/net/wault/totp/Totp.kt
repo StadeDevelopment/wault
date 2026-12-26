@@ -61,7 +61,7 @@ object OtpAuthUri {
 
     fun parse(uri: String): TotpSecret? {
         if (!uri.startsWith("otpauth://totp/", ignoreCase = true)) return null
-        val withoutScheme = uri.removePrefix("otpauth://").removePrefix("OTPAUTH://")
+        val withoutScheme = uri.drop("otpauth://".length)
         val label = withoutScheme.substringAfter('/').substringBefore('?')
         val query = withoutScheme.substringAfter('?', "")
         val params = query.split('&')
@@ -78,17 +78,21 @@ object OtpAuthUri {
         val account = decodedLabel.substringAfter(':', decodedLabel).trim()
 
         return TotpSecret(
-            secret = secret.uppercase().filterNot { it == ' ' || it == '-' },
+            secret = normalized(secret),
             issuer = params["issuer"]?.takeIf { it.isNotBlank() } ?: labelIssuer,
             account = account,
             digits = params["digits"]?.toIntOrNull()?.coerceIn(6, 8) ?: 6,
             periodSeconds = params["period"]?.toIntOrNull()?.coerceAtLeast(1) ?: 30,
-            algorithm = when (params["algorithm"]?.uppercase()) {
-                "SHA256" -> TotpAlgorithm.Sha256
-                "SHA512" -> TotpAlgorithm.Sha512
-                else -> TotpAlgorithm.Sha1
-            }
+            algorithm = algorithm(params["algorithm"])
         )
+    }
+
+    internal fun normalized(secret: String): String = secret.uppercase().filterNot { it == ' ' || it == '-' }
+
+    internal fun algorithm(name: String?): TotpAlgorithm = when (name?.uppercase()) {
+        "SHA256" -> TotpAlgorithm.Sha256
+        "SHA512" -> TotpAlgorithm.Sha512
+        else -> TotpAlgorithm.Sha1
     }
 
     fun format(secret: TotpSecret): String {
@@ -107,45 +111,36 @@ object OtpAuthUri {
             "&algorithm=$algorithm&digits=${secret.digits}&period=${secret.periodSeconds}"
     }
 
-    private fun percentDecode(value: String): String {
-        if (!value.contains('%') && !value.contains('+')) return value
-        val bytes = ArrayList<Byte>(value.length)
-        var i = 0
-        while (i < value.length) {
-            when {
-                value[i] == '%' && i + 2 < value.length -> {
-                    val hex = value.substring(i + 1, i + 3).toIntOrNull(16)
-                    if (hex == null) {
-                        bytes.add(value[i].code.toByte())
-                        i++
-                    } else {
-                        bytes.add(hex.toByte())
-                        i += 3
-                    }
-                }
-                value[i] == '+' -> {
-                    bytes.add(' '.code.toByte())
-                    i++
-                }
-                else -> {
-                    value[i].toString().encodeToByteArray().forEach { bytes.add(it) }
-                    i++
-                }
+    internal fun percentDecode(value: String): String {
+        val source = value.encodeToByteArray()
+        val decoded = ByteArray(source.size)
+        var length = 0
+        var index = 0
+        while (index < source.size) {
+            val escaped = if (source[index] == PERCENT && index + 2 < source.size) {
+                source.decodeToString(index + 1, index + 3).toIntOrNull(16)
+            } else {
+                null
             }
+            decoded[length++] = escaped?.toByte() ?: if (source[index] == PLUS) SPACE else source[index]
+            index += if (escaped == null) 1 else 3
         }
-        return bytes.toByteArray().decodeToString()
+        return decoded.decodeToString(0, length)
     }
 
-    private fun percentEncode(value: String): String {
-        val builder = StringBuilder()
+    private fun percentEncode(value: String): String = buildString {
         for (byte in value.encodeToByteArray()) {
-            val ch = byte.toInt().toChar()
-            if (ch.isLetterOrDigit() || ch in "-._~") {
-                builder.append(ch)
+            val code = byte.toInt() and 0xFF
+            if (code.toChar() in UNRESERVED) {
+                append(code.toChar())
             } else {
-                builder.append('%').append((byte.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0'))
+                append('%').append(code.toString(16).uppercase().padStart(2, '0'))
             }
         }
-        return builder.toString()
     }
+
+    private const val PERCENT = '%'.code.toByte()
+    private const val PLUS = '+'.code.toByte()
+    private const val SPACE = ' '.code.toByte()
+    private const val UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 }

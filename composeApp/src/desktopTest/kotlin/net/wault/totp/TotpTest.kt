@@ -1,5 +1,6 @@
 package net.wault.totp
 
+import kotlin.test.assertTrue
 import net.wault.crypto.platformCrypto
 import net.wault.item.TotpAlgorithm
 import net.wault.item.TotpSecret
@@ -75,5 +76,19 @@ class TotpTest {
         assertNotNull(parsed)
         assertEquals("GitHub", parsed.issuer)
         assertEquals("eren", parsed.account)
+    }
+
+    @Test
+    fun `an otpauth uri keeps letters outside ascii`() {
+        val original = TotpSecret("JBSWY3DPEHPK3PXP", "\u015eifre & Co", "\u00e7\u0131\u011f\ud83d\udd11+a@example.org")
+        val uri = OtpAuthUri.format(original)
+        assertTrue(uri.all { it.code in 0x21..0x7e }, uri)
+        assertEquals(original, OtpAuthUri.parse(uri))
+    }
+
+    @Test
+    fun `an unescaped otpauth uri keeps letters outside ascii`() {
+        val parsed = OtpAuthUri.parse("OtpAuth://totp/\u015eirket:\ud83d\udd11%20x?secret=JBSWY3DPEHPK3PXP")
+        assertEquals(TotpSecret("JBSWY3DPEHPK3PXP", "\u015eirket", "\ud83d\udd11 x"), parsed)
     }
 }
