@@ -50,7 +50,7 @@ class TotpTest {
         val original = TotpSecret(
             secret = RFC_SECRET_BASE32,
             issuer = "GitHub",
-            account = "eren@stade.dev",
+            account = "ada@stade.dev",
             digits = 6,
             periodSeconds = 30,
             algorithm = TotpAlgorithm.Sha256
@@ -72,10 +72,10 @@ class TotpTest {
 
     @Test
     fun `issuer is taken from the label when the parameter is absent`() {
-        val parsed = OtpAuthUri.parse("otpauth://totp/GitHub:eren?secret=$RFC_SECRET_BASE32")
+        val parsed = OtpAuthUri.parse("otpauth://totp/GitHub:ada?secret=$RFC_SECRET_BASE32")
         assertNotNull(parsed)
         assertEquals("GitHub", parsed.issuer)
-        assertEquals("eren", parsed.account)
+        assertEquals("ada", parsed.account)
     }
 
     @Test

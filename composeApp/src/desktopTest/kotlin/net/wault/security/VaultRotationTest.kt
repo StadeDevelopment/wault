@@ -59,7 +59,7 @@ class VaultRotationTest {
         vault.setup("master password here")
         items.load()
         return listOf(
-            items.create(ItemContent.Login(title = "GitHub", username = "eren", password = "one")).id,
+            items.create(ItemContent.Login(title = "GitHub", username = "ada", password = "one")).id,
             items.create(ItemContent.Note(title = "Recovery codes", body = "abc-def")).id,
             items.create(ItemContent.Card(title = "Visa", number = "4111111111111111")).id
         )

@@ -48,7 +48,7 @@ class PairingProtocolTest {
         val joiner = newNode("joiner", this, withVault = false)
 
         host.items.load()
-        host.items.create(ItemContent.Login(title = "GitHub", username = "eren", password = "hunter-two"))
+        host.items.create(ItemContent.Login(title = "GitHub", username = "ada", password = "hunter-two"))
 
         val vaultId = host.vault.vaultId()!!
         val hostOffer = offerFor(host, vaultId)

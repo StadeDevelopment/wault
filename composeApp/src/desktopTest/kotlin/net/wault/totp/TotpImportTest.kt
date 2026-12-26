@@ -57,7 +57,7 @@ class TotpImportTest {
 
     @Test
     fun `a single otpauth uri imports`() {
-        val preview = TotpImport.preview("otpauth://totp/GitHub:eren?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
+        val preview = TotpImport.preview("otpauth://totp/GitHub:ada?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
         assertNotNull(preview)
         assertEquals(TotpImportFormat.OtpAuthUri, preview.format)
         assertEquals(1, preview.codes.size)
@@ -79,7 +79,7 @@ class TotpImportTest {
     @Test
     fun `a google authenticator export decodes to the same secret`() {
         val raw = "JBSWY3DPEHPK3PXP".base32ToBytes()
-        val preview = TotpImport.preview(googlePayload(raw, "eren", "GitHub"))
+        val preview = TotpImport.preview(googlePayload(raw, "ada", "GitHub"))
 
         assertNotNull(preview)
         assertEquals(TotpImportFormat.GoogleAuthenticator, preview.format)
@@ -88,7 +88,7 @@ class TotpImportTest {
         val imported = preview.codes[0].secret
         assertEquals("JBSWY3DPEHPK3PXP", imported.secret)
         assertEquals("GitHub", imported.issuer)
-        assertEquals("eren", imported.account)
+        assertEquals("ada", imported.account)
         assertEquals(6, imported.digits)
         assertEquals(TotpAlgorithm.Sha1, imported.algorithm)
     }
@@ -115,7 +115,7 @@ class TotpImportTest {
     @Test
     fun `an imported google secret still generates a working code`() {
         val raw = "JBSWY3DPEHPK3PXP".base32ToBytes()
-        val preview = TotpImport.preview(googlePayload(raw, "eren", "GitHub"))
+        val preview = TotpImport.preview(googlePayload(raw, "ada", "GitHub"))
         assertNotNull(preview)
 
         val totp = Totp(net.wault.crypto.platformCrypto())
@@ -136,7 +136,7 @@ class TotpImportTest {
     fun `an aegis backup imports`() {
         val payload = """
             {"version":1,"header":{},"db":{"version":2,"entries":[
-              {"type":"totp","uuid":"x","name":"eren","issuer":"GitHub","info":{"secret":"JBSWY3DPEHPK3PXP","algo":"SHA1","digits":6,"period":30}}
+              {"type":"totp","uuid":"x","name":"ada","issuer":"GitHub","info":{"secret":"JBSWY3DPEHPK3PXP","algo":"SHA1","digits":6,"period":30}}
             ]}}
         """.trimIndent()
         val preview = TotpImport.preview(payload)
@@ -183,7 +183,7 @@ class TotpImportTest {
     @Test
     fun `a truncated google payload is refused rather than crashing`() {
         val raw = "JBSWY3DPEHPK3PXP".base32ToBytes()
-        val full = googlePayload(raw, "eren", "GitHub")
+        val full = googlePayload(raw, "ada", "GitHub")
         val data = full.substringAfter("data=")
         val truncated = "otpauth-migration://offline?data=" + data.take(data.length / 2)
         TotpImport.preview(truncated)

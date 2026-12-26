@@ -60,7 +60,7 @@ class SyncServiceTest {
         alice.items.create(
             ItemContent.Login(
                 title = "GitHub",
-                username = "eren",
+                username = "ada",
                 password = "correct-horse-battery",
                 uris = listOf(MatchableUri("https://github.com"))
             )
@@ -72,7 +72,7 @@ class SyncServiceTest {
         assertEquals(1, received.size)
         val login = assertIs<ItemContent.Login>(received.single().content)
         assertEquals("GitHub", login.title)
-        assertEquals("eren", login.username)
+        assertEquals("ada", login.username)
         assertEquals("correct-horse-battery", login.password)
     }
 
