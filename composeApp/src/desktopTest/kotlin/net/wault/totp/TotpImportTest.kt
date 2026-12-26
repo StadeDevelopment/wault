@@ -1,5 +1,6 @@
 package net.wault.totp
 
+import net.wault.item.TotpSecret
 import net.wault.crypto.base32ToBytes
 import net.wault.item.TotpAlgorithm
 import kotlin.io.encoding.Base64
@@ -186,5 +187,70 @@ class TotpImportTest {
         val data = full.substringAfter("data=")
         val truncated = "otpauth-migration://offline?data=" + data.take(data.length / 2)
         TotpImport.preview(truncated)
+    }
+
+    @Test
+    fun `every aegis entry imports with its own algorithm and the rest are counted`() {
+        val payload = """
+            {"version":1,"header":{"slots":null},"db":{"version":3,"entries":[
+              {"type":"totp","uuid":"a","name":"first","issuer":"One","note":"a } b","info":{"secret":"JBSWY3DPEHPK3PXP","algo":"SHA1","digits":6,"period":30}},
+              {"type":"totp","uuid":"b","name":"second","issuer":"Two","info":{"secret":"KRSXG5CTMVRXEZLU","algo":"SHA256","digits":8,"period":60}},
+              {"type":"totp","uuid":"c","name":"third","issuer":"Three","info":{"secret":"MFRGGZDFMZTWQ2LK","algo":"SHA512","digits":6,"period":30}},
+              {"type":"hotp","uuid":"d","name":"counter","issuer":"Four","info":{"secret":"JBSWY3DPEHPK3PXP","algo":"SHA1","digits":6,"counter":1}},
+              {"type":"steam","uuid":"e","name":"steam","issuer":"Five","info":{"secret":"JBSWY3DPEHPK3PXP","algo":"SHA1","digits":5,"period":30}}
+            ]}}
+        """.trimIndent()
+        val preview = assertNotNull(TotpImport.preview(payload))
+        assertEquals(TotpImportFormat.Aegis, preview.format)
+        assertEquals(
+            listOf(
+                TotpSecret("JBSWY3DPEHPK3PXP", "One", "first", 6, 30, TotpAlgorithm.Sha1),
+                TotpSecret("KRSXG5CTMVRXEZLU", "Two", "second", 8, 60, TotpAlgorithm.Sha256),
+                TotpSecret("MFRGGZDFMZTWQ2LK", "Three", "third", 6, 30, TotpAlgorithm.Sha512)
+            ),
+            preview.codes.map { it.secret }
+        )
+        assertEquals(2, preview.skipped)
+    }
+
+    @Test
+    fun `every 2fas service imports with its own algorithm and the rest are counted`() {
+        val payload = """
+            {"services":[
+              {"name":"One","secret":"JBSWY3DPEHPK3PXP","otp":{"account":"first","issuer":"Issuer One","digits":6,"period":30,"algorithm":"SHA1","tokenType":"TOTP"}},
+              {"name":"Two","secret":"KRSXG5CTMVRXEZLU","otp":{"account":"second","digits":8,"period":60,"algorithm":"SHA256","tokenType":"TOTP"}},
+              {"name":"Three","secret":"JBSWY3DPEHPK3PXP","otp":{"digits":6,"counter":1,"algorithm":"SHA1","tokenType":"HOTP"}},
+              {"name":"Four","secret":""}
+            ],"schemaVersion":4}
+        """.trimIndent()
+        val preview = assertNotNull(TotpImport.preview(payload))
+        assertEquals(TotpImportFormat.TwoFas, preview.format)
+        assertEquals(
+            listOf(
+                TotpSecret("JBSWY3DPEHPK3PXP", "Issuer One", "One", 6, 30, TotpAlgorithm.Sha1),
+                TotpSecret("KRSXG5CTMVRXEZLU", "", "Two", 8, 60, TotpAlgorithm.Sha256)
+            ),
+            preview.codes.map { it.secret }
+        )
+        assertEquals(2, preview.skipped)
+    }
+
+    @Test
+    fun `an andotp list imports every entry`() {
+        val payload = """
+            [{"secret":"JBSWY3DPEHPK3PXP","issuer":"One","label":"first","digits":6,"type":"TOTP","algorithm":"SHA1","period":30},
+             {"secret":"KRSXG5CTMVRXEZLU","issuer":"Two","label":"\\u015fifre \\"x\\"","digits":6,"type":"TOTP","algorithm":"SHA512","period":30}]
+        """.trimIndent().replace("\\\\", "\\")
+        val preview = assertNotNull(TotpImport.preview(payload))
+        assertEquals(TotpImportFormat.AndOtp, preview.format)
+        assertEquals(listOf("first", "\u015fifre \"x\""), preview.codes.map { it.secret.account })
+        assertEquals(TotpAlgorithm.Sha512, preview.codes[1].secret.algorithm)
+    }
+
+    @Test
+    fun `an encrypted or damaged backup is refused`() {
+        assertNull(TotpImport.preview("""{"version":1,"header":{},"db":"c2VhbGVk"}"""))
+        assertNull(TotpImport.preview("""{"services":[],"servicesEncrypted":"abc"}"""))
+        assertNull(TotpImport.preview("""{"db":{"entries":[{"secret":"JBSWY3DPEHPK3PXP""""))
     }
 }

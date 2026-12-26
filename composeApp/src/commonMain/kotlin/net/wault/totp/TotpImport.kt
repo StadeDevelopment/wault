@@ -3,6 +3,11 @@ package net.wault.totp
 import net.wault.crypto.toBase32
 import net.wault.item.TotpAlgorithm
 import net.wault.item.TotpSecret
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 data class ImportedCode(
     val secret: TotpSecret,
@@ -61,60 +66,28 @@ object TotpImport {
     private fun migration(text: String): TotpImportPreview? {
         if (!text.startsWith("otpauth-migration://", ignoreCase = true)) return null
         val data = queryParam(text, "data") ?: return null
-        val bytes = decodeMigrationData(percentDecode(data)) ?: return null
+        val bytes = decodeMigrationData(OtpAuthUri.percentDecode(data)) ?: return null
         val parsed = runCatching { GoogleAuthenticatorPayload.parse(bytes) }.getOrNull() ?: return null
         if (parsed.codes.isEmpty()) return null
         return TotpImportPreview(TotpImportFormat.GoogleAuthenticator, parsed.codes, parsed.skipped)
     }
 
     private fun json(text: String): TotpImportPreview? {
-        if (!text.startsWith("{") && !text.startsWith("[")) return null
-
-        val format = when {
-            text.contains("\"db\"") && text.contains("\"entries\"") -> TotpImportFormat.Aegis
-            text.contains("\"services\"") -> TotpImportFormat.TwoFas
-            else -> TotpImportFormat.AndOtp
+        val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: return null
+        val document = root as? JsonObject
+        val (format, entries) = when {
+            document != null && "db" in document ->
+                TotpImportFormat.Aegis to (document["db"] as? JsonObject)?.get("entries")
+            document != null && "services" in document -> TotpImportFormat.TwoFas to document["services"]
+            document != null -> TotpImportFormat.AndOtp to JsonArray(listOf(document))
+            else -> TotpImportFormat.AndOtp to root
         }
-
-        var skipped = 0
-        val codes = ArrayList<ImportedCode>()
-
-        for (block in objectBlocks(text)) {
-            val secretValue = jsonString(block, "secret")
-            if (secretValue.isNullOrBlank()) continue
-
-            val type = jsonString(block, "type")?.lowercase()
-            if (type != null && type != "totp") {
-                skipped += 1
-                continue
-            }
-
-            val issuer = jsonString(block, "issuer").orEmpty()
-            val account = jsonString(block, "name")
-                ?: jsonString(block, "account")
-                ?: jsonString(block, "label")
-                ?: ""
-            val digits = jsonInt(block, "digits") ?: 6
-            val period = jsonInt(block, "period") ?: 30
-            val algorithm = when (jsonString(block, "algorithm")?.uppercase()) {
-                "SHA256" -> TotpAlgorithm.Sha256
-                "SHA512" -> TotpAlgorithm.Sha512
-                else -> TotpAlgorithm.Sha1
-            }
-
-            val secret = TotpSecret(
-                secret = secretValue.filterNot { it == ' ' || it == '-' }.uppercase(),
-                issuer = issuer,
-                account = account,
-                digits = digits,
-                periodSeconds = period,
-                algorithm = algorithm
-            )
-            codes.add(ImportedCode(secret, labelFor(secret)))
+        val records = entries as? JsonArray ?: return null
+        val codes = records.mapNotNull { record ->
+            (record as? JsonObject)?.let { BackupEntry(it).secret() }?.let { ImportedCode(it, labelFor(it)) }
         }
-
         if (codes.isEmpty()) return null
-        return TotpImportPreview(format, codes, skipped)
+        return TotpImportPreview(format, codes, records.size - codes.size)
     }
 
     private fun decodeMigrationData(value: String): ByteArray? {
@@ -160,88 +133,30 @@ object TotpImport {
         }
         return null
     }
+}
 
-    private fun percentDecode(value: String): String {
-        val builder = StringBuilder()
-        var index = 0
-        while (index < value.length) {
-            val ch = value[index]
-            when {
-                ch == '%' && index + 2 < value.length -> {
-                    val code = value.substring(index + 1, index + 3).toIntOrNull(16)
-                    if (code == null) {
-                        builder.append(ch)
-                        index += 1
-                    } else {
-                        builder.append(code.toChar())
-                        index += 3
-                    }
-                }
-                ch == '+' -> {
-                    builder.append(' ')
-                    index += 1
-                }
-                else -> {
-                    builder.append(ch)
-                    index += 1
-                }
-            }
-        }
-        return builder.toString()
+private class BackupEntry(entry: JsonObject) {
+    private val scopes = listOf(entry) + listOf("info", "otp").mapNotNull { entry[it] as? JsonObject }
+
+    fun secret(): TotpSecret? {
+        val value = text("secret")?.takeIf { it.isNotBlank() } ?: return null
+        val type = text("type") ?: text("tokenType") ?: "totp"
+        if (!type.equals("totp", ignoreCase = true)) return null
+        return TotpSecret(
+            secret = OtpAuthUri.normalized(value),
+            issuer = text("issuer").orEmpty(),
+            account = text("name") ?: text("account") ?: text("label") ?: "",
+            digits = number("digits") ?: 6,
+            periodSeconds = number("period") ?: 30,
+            algorithm = OtpAuthUri.algorithm(text("algorithm") ?: text("algo"))
+        )
     }
 
-    private fun objectBlocks(text: String): List<String> {
-        val blocks = ArrayList<String>()
-        var depth = 0
-        var start = -1
-        for (index in text.indices) {
-            when (text[index]) {
-                '{' -> {
-                    if (depth == 0) start = index
-                    depth += 1
-                }
-                '}' -> {
-                    depth -= 1
-                    if (depth == 0 && start >= 0) {
-                        blocks.add(text.substring(start, index + 1))
-                        start = -1
-                    }
-                }
-            }
-        }
-        return blocks
-    }
+    private fun primitives(key: String) = scopes.asSequence().mapNotNull { it[key] as? JsonPrimitive }
 
-    private fun jsonString(block: String, key: String): String? {
-        val marker = "\"$key\""
-        val at = block.indexOf(marker)
-        if (at < 0) return null
-        var index = at + marker.length
-        while (index < block.length && (block[index] == ' ' || block[index] == ':')) index += 1
-        if (index >= block.length || block[index] != '"') return null
-        index += 1
-        val builder = StringBuilder()
-        while (index < block.length && block[index] != '"') {
-            if (block[index] == '\\' && index + 1 < block.length) index += 1
-            builder.append(block[index])
-            index += 1
-        }
-        return builder.toString()
-    }
+    private fun text(key: String): String? = primitives(key).firstOrNull { it.isString }?.content
 
-    private fun jsonInt(block: String, key: String): Int? {
-        val marker = "\"$key\""
-        val at = block.indexOf(marker)
-        if (at < 0) return null
-        var index = at + marker.length
-        while (index < block.length && (block[index] == ' ' || block[index] == ':')) index += 1
-        val digits = StringBuilder()
-        while (index < block.length && block[index].isDigit()) {
-            digits.append(block[index])
-            index += 1
-        }
-        return digits.toString().toIntOrNull()
-    }
+    private fun number(key: String): Int? = primitives(key).filterNot { it.isString }.firstNotNullOfOrNull { it.intOrNull }
 }
 
 internal object GoogleAuthenticatorPayload {
