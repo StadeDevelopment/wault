@@ -20,8 +20,8 @@ class ItemSearchTest {
     )
 
     private val items = listOf(
-        login("1", "GitHub", "eren", "https://github.com"),
-        login("2", "GitLab", "eren@stade.dev", "https://gitlab.com"),
+        login("1", "GitHub", "ada", "https://github.com"),
+        login("2", "GitLab", "ada@stade.dev", "https://gitlab.com"),
         login("3", "Bank", "12345", "https://login.bank.co.uk")
     )
 

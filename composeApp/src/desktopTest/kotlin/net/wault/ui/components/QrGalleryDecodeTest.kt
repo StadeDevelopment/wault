@@ -32,7 +32,7 @@ class QrGalleryDecodeTest {
 
     @Test
     fun `a qr code picked from the gallery decodes back to its payload`() {
-        val payload = "otpauth://totp/GitHub:eren?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+        val payload = "otpauth://totp/GitHub:ada?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
         assertEquals(payload, decodeImage(render(payload)))
     }
 

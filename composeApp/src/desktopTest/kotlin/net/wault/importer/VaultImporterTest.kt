@@ -63,7 +63,7 @@ class VaultImporterTest {
     fun `a bitwarden export is recognised`() {
         val csv = """
             folder,favorite,type,name,notes,fields,login_uri,login_username,login_password,login_totp
-            Work,1,login,GitHub,some notes,,https://github.com,eren,s3cr3t,JBSWY3DPEHPK3PXP
+            Work,1,login,GitHub,some notes,,https://github.com,ada,s3cr3t,JBSWY3DPEHPK3PXP
         """.trimIndent()
 
         val preview = VaultImporter.preview(csv)
@@ -74,7 +74,7 @@ class VaultImporterTest {
         assertTrue(item.favorite)
         val login = assertIs<ItemContent.Login>(item.content)
         assertEquals("GitHub", login.title)
-        assertEquals("eren", login.username)
+        assertEquals("ada", login.username)
         assertEquals("s3cr3t", login.password)
         assertEquals("https://github.com", login.uris.single().uri)
         assertNotNull(login.totp)
@@ -84,14 +84,14 @@ class VaultImporterTest {
     fun `bitwarden cards become card items`() {
         val csv = """
             folder,favorite,type,name,notes,card_brand,card_number,card_expmonth,card_expyear,card_code,card_cardholdername
-            ,0,card,Visa,,Visa,4111111111111111,12,2030,123,Eren
+            ,0,card,Visa,,Visa,4111111111111111,12,2030,123,Ada
         """.trimIndent()
 
         val card = assertIs<ItemContent.Card>(VaultImporter.preview(csv).items.single().content)
         assertEquals("4111111111111111", card.number)
         assertEquals(12, card.expiryMonth)
         assertEquals(2030, card.expiryYear)
-        assertEquals("Eren", card.cardholderName)
+        assertEquals("Ada", card.cardholderName)
     }
 
     @Test
@@ -109,13 +109,13 @@ class VaultImporterTest {
     fun `a chrome export is recognised`() {
         val csv = """
             name,url,username,password,note
-            github.com,https://github.com/login,eren,s3cr3t,
+            github.com,https://github.com/login,ada,s3cr3t,
         """.trimIndent()
 
         val preview = VaultImporter.preview(csv)
         assertEquals(ImportFormat.Chrome, preview.format)
         val login = assertIs<ItemContent.Login>(preview.items.single().content)
-        assertEquals("eren", login.username)
+        assertEquals("ada", login.username)
         assertEquals("https://github.com/login", login.uris.single().uri)
     }
 
@@ -123,7 +123,7 @@ class VaultImporterTest {
     fun `a lastpass export keeps its grouping as a folder`() {
         val csv = """
             url,username,password,extra,name,grouping,fav
-            https://bank.com,eren,s3cr3t,note text,Bank,Finance,0
+            https://bank.com,ada,s3cr3t,note text,Bank,Finance,0
         """.trimIndent()
 
         val preview = VaultImporter.preview(csv)
@@ -135,7 +135,7 @@ class VaultImporterTest {
     fun `a 1password export is recognised`() {
         val csv = """
             title,username,password,urls,notes,vault
-            Mail,eren@stade.dev,s3cr3t,https://mail.com,,Personal
+            Mail,ada@stade.dev,s3cr3t,https://mail.com,,Personal
         """.trimIndent()
 
         val preview = VaultImporter.preview(csv)
@@ -159,7 +159,7 @@ class VaultImporterTest {
     fun `rows without a title are skipped rather than imported blank`() {
         val csv = """
             name,url,username,password
-            GitHub,https://github.com,eren,s3cr3t
+            GitHub,https://github.com,ada,s3cr3t
             ,,nobody,nothing
         """.trimIndent()
 
@@ -172,7 +172,7 @@ class VaultImporterTest {
     fun `a totp secret without a uri still imports`() {
         val csv = """
             folder,favorite,type,name,login_uri,login_username,login_password,login_totp
-            ,0,login,Mail,https://mail.com,eren,pw,JBSWY3DPEHPK3PXP
+            ,0,login,Mail,https://mail.com,ada,pw,JBSWY3DPEHPK3PXP
         """.trimIndent()
 
         val login = assertIs<ItemContent.Login>(VaultImporter.preview(csv).items.single().content)
@@ -206,7 +206,7 @@ class VaultImporterTest {
     @Test
     fun `quoted multi-line notes survive the import`() {
         val csv = "name,url,username,password,note\n" +
-            "Bank,https://bank.com,eren,pw,\"line one\nline two\""
+            "Bank,https://bank.com,ada,pw,\"line one\nline two\""
 
         val login = assertIs<ItemContent.Login>(VaultImporter.preview(csv).items.single().content)
         assertEquals("line one\nline two", login.notes)

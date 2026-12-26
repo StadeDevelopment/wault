@@ -21,7 +21,7 @@ class ItemCodecTest {
         id = "item-1",
         content = ItemContent.Login(
             title = "GitHub",
-            username = "eren",
+            username = "ada",
             password = "s3cr3t-value",
             uris = listOf(MatchableUri("https://github.com"))
         ),
@@ -39,7 +39,7 @@ class ItemCodecTest {
 
         val content = assertIs<ItemContent.Login>(opened.content)
         assertEquals("GitHub", content.title)
-        assertEquals("eren", content.username)
+        assertEquals("ada", content.username)
         assertEquals("s3cr3t-value", content.password)
         assertEquals("https://github.com", content.uris.single().uri)
     }
