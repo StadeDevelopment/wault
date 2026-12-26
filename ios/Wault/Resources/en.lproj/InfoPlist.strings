@@ -1,0 +1,3 @@
+"NSFaceIDUsageDescription" = "Wault uses Face ID to unlock your vault without typing your master password.";
+"NSCameraUsageDescription" = "Wault uses the camera only to scan QR codes. Nothing is recorded.";
+"NSLocalNetworkUsageDescription" = "Wault connects directly to your own devices on this network to sync your vault.";

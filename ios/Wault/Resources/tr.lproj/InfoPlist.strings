@@ -1,0 +1,3 @@
+"NSFaceIDUsageDescription" = "Wault, ana parolanı yazmadan kasanı açmak için Face ID kullanır.";
+"NSCameraUsageDescription" = "Wault kamerayı yalnızca QR kodu taramak için kullanır. Hiçbir şey kaydedilmez.";
+"NSLocalNetworkUsageDescription" = "Wault, kasanı eşitlemek için bu ağdaki kendi cihazlarına doğrudan bağlanır.";

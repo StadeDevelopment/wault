@@ -1,0 +1,694 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		5741554C540000000000012C = {isa = PBXBuildFile; productRef = 5741554C5400000000000064; };
+		5741554C540000000000012D = {isa = PBXBuildFile; productRef = 5741554C5400000000000065; };
+		5741554C540000000000012E = {isa = PBXBuildFile; productRef = 5741554C5400000000000066; };
+		5741554C540000000000012F = {isa = PBXBuildFile; productRef = 5741554C5400000000000067; };
+		5741554C5400000000000130 = {isa = PBXBuildFile; productRef = 5741554C5400000000000068; };
+		5741554C5400000000000131 = {isa = PBXBuildFile; productRef = 5741554C5400000000000069; };
+		5741554C5400000000000132 = {isa = PBXBuildFile; productRef = 5741554C540000000000006A; };
+		5741554C5400000000000133 = {isa = PBXBuildFile; productRef = 5741554C540000000000006B; };
+		5741554C5400000000000134 = {isa = PBXBuildFile; productRef = 5741554C540000000000006C; };
+		5741554C5400000000000220 = {isa = PBXBuildFile; productRef = 5741554C5400000000000210; };
+		5741554C5400000000000221 = {isa = PBXBuildFile; productRef = 5741554C5400000000000211; };
+		5741554C5400000000000222 = {isa = PBXBuildFile; productRef = 5741554C5400000000000212; };
+		5741554C5400000000000223 = {isa = PBXBuildFile; productRef = 5741554C5400000000000213; };
+		5741554C5400000000000224 = {isa = PBXBuildFile; productRef = 5741554C5400000000000214; };
+		5741554C540000000000020E = {isa = PBXBuildFile; fileRef = 5741554C5400000000000201; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5741554C5400000000000231 = {isa = PBXBuildFile; productRef = 5741554C5400000000000230; };
+/* End PBXBuildFile section */
+		5741554C5400000000000028 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5741554C5400000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 5741554C540000000000000A;
+			remoteInfo = Wault;
+		};
+		5741554C5400000000000029 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5741554C5400000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 5741554C540000000000000A;
+			remoteInfo = Wault;
+		};
+		5741554C540000000000000B = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Wault.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5741554C5400000000000015 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WaultTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5741554C540000000000001F = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WaultUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5741554C540000000000000F = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 5741554C540000000000000A;
+		};
+		5741554C540000000000000C = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5741554C540000000000000F,
+				5741554C5400000000000204,
+			);
+			path = Wault;
+			sourceTree = "<group>";
+		};
+		5741554C5400000000000016 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WaultTests;
+			sourceTree = "<group>";
+		};
+		5741554C5400000000000020 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = WaultUITests;
+			sourceTree = "<group>";
+		};
+		5741554C5400000000000002 = {
+			isa = PBXGroup;
+			children = (
+				5741554C540000000000000C,
+				5741554C5400000000000202,
+				5741554C5400000000000016,
+				5741554C5400000000000020,
+				5741554C5400000000000003,
+			);
+			sourceTree = "<group>";
+		};
+		5741554C5400000000000003 = {
+			isa = PBXGroup;
+			children = (
+				5741554C540000000000000B,
+				5741554C5400000000000201,
+				5741554C5400000000000015,
+				5741554C540000000000001F,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		5741554C540000000000000D = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C540000000000000E = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5741554C540000000000012C,
+				5741554C540000000000012D,
+				5741554C540000000000012E,
+				5741554C540000000000012F,
+				5741554C5400000000000130,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C5400000000000010 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C540000000000000A /* Wault */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5741554C540000000000003C;
+			buildPhases = (
+				5741554C540000000000000D,
+				5741554C540000000000000E,
+				5741554C5400000000000010,
+				5741554C540000000000020D,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5741554C540000000000020C,
+			);
+			fileSystemSynchronizedGroups = (
+				5741554C540000000000000C,
+			);
+			name = Wault;
+			packageProductDependencies = (
+				5741554C5400000000000064,
+				5741554C5400000000000065,
+				5741554C5400000000000066,
+				5741554C5400000000000067,
+				5741554C5400000000000068,
+			);
+			productName = Wault;
+			productReference = 5741554C540000000000000B;
+			productType = "com.apple.product-type.application";
+		};
+		5741554C5400000000000017 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C5400000000000018 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5741554C5400000000000131,
+				5741554C5400000000000132,
+				5741554C5400000000000133,
+				5741554C5400000000000134,
+				5741554C5400000000000231,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C540000000000001A = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C5400000000000014 /* WaultTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5741554C540000000000003F;
+			buildPhases = (
+				5741554C5400000000000017,
+				5741554C5400000000000018,
+				5741554C540000000000001A,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5741554C540000000000002A,
+			);
+			fileSystemSynchronizedGroups = (
+				5741554C5400000000000016,
+			);
+			name = WaultTests;
+			packageProductDependencies = (
+				5741554C5400000000000069,
+				5741554C540000000000006A,
+				5741554C540000000000006B,
+				5741554C540000000000006C,
+				5741554C5400000000000230,
+			);
+			productName = WaultTests;
+			productReference = 5741554C5400000000000015;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		5741554C5400000000000021 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C5400000000000022 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C5400000000000024 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C540000000000001E /* WaultUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5741554C5400000000000042;
+			buildPhases = (
+				5741554C5400000000000021,
+				5741554C5400000000000022,
+				5741554C5400000000000024,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5741554C540000000000002B,
+			);
+			fileSystemSynchronizedGroups = (
+				5741554C5400000000000020,
+			);
+			name = WaultUITests;
+			packageProductDependencies = (
+			);
+			productName = WaultUITests;
+			productReference = 5741554C540000000000001F;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		5741554C5400000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2730;
+			};
+			buildConfigurationList = 5741554C5400000000000032;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				tr,
+				Base,
+			);
+			mainGroup = 5741554C5400000000000002;
+			packageReferences = (
+				5741554C540000000000005A,
+				5741554C540000000000005B,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5741554C5400000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5741554C540000000000000A,
+				5741554C5400000000000200,
+				5741554C5400000000000014,
+				5741554C540000000000001E,
+			);
+		};
+		5741554C540000000000002A = {
+			isa = PBXTargetDependency;
+			target = 5741554C540000000000000A;
+			targetProxy = 5741554C5400000000000028;
+		};
+		5741554C540000000000002B = {
+			isa = PBXTargetDependency;
+			target = 5741554C540000000000000A;
+			targetProxy = 5741554C5400000000000029;
+		};
+		5741554C5400000000000033 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = NO;
+				MARKETING_VERSION = 27.1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				"WAULT_APP_GROUP[sdk=iphonesimulator*]" = group.dev.stade.wault.ios.dev;
+				WAULT_APP_GROUP = "";
+				WAULT_PRODUCT = dev.stade.wault.ios.dev;
+			};
+			name = Debug;
+		};
+		5741554C5400000000000034 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = NO;
+				MARKETING_VERSION = 27.1.0;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				"WAULT_APP_GROUP[sdk=iphonesimulator*]" = group.dev.stade.wault.ios.dev;
+				WAULT_APP_GROUP = "";
+				WAULT_PRODUCT = dev.stade.wault.ios.dev;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		5741554C540000000000003D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Wault/WaultShared.entitlements;
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]" = WaultAutoFill.appex;
+				CODE_SIGN_ENTITLEMENTS = Wault/Wault.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Wault/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Wault;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Wault uses the camera only to scan QR codes. Nothing is recorded.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Wault uses Face ID to unlock your vault without typing your master password.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Wault connects directly to your own devices on this network to sync your vault.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WAULT_PRODUCT)";
+				PRODUCT_NAME = Wault;
+			};
+			name = Debug;
+		};
+		5741554C540000000000003E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Wault/WaultShared.entitlements;
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphoneos*]" = WaultAutoFill.appex;
+				CODE_SIGN_ENTITLEMENTS = Wault/Wault.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Wault/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Wault;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Wault uses the camera only to scan QR codes. Nothing is recorded.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Wault uses Face ID to unlock your vault without typing your master password.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Wault connects directly to your own devices on this network to sync your vault.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WAULT_PRODUCT)";
+				PRODUCT_NAME = Wault;
+			};
+			name = Release;
+		};
+		5741554C5400000000000040 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.stade.wault.ios.dev.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Wault.app/Wault";
+			};
+			name = Debug;
+		};
+		5741554C5400000000000041 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.stade.wault.ios.dev.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Wault.app/Wault";
+			};
+			name = Release;
+		};
+		5741554C5400000000000043 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.stade.wault.ios.dev.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Wault;
+			};
+			name = Debug;
+		};
+		5741554C5400000000000044 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.stade.wault.ios.dev.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Wault;
+			};
+			name = Release;
+		};
+		5741554C5400000000000032 /* Project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5741554C5400000000000033,
+				5741554C5400000000000034,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5741554C540000000000003C /* Wault */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5741554C540000000000003D,
+				5741554C540000000000003E,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5741554C540000000000003F /* WaultTests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5741554C5400000000000040,
+				5741554C5400000000000041,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5741554C5400000000000042 /* WaultUITests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5741554C5400000000000043,
+				5741554C5400000000000044,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5741554C540000000000005A = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = WaultKit;
+		};
+		5741554C540000000000005B = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../../apple-shared";
+		};
+		5741554C5400000000000064 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = WaultKit;
+		};
+		5741554C5400000000000065 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeUI;
+		};
+		5741554C5400000000000066 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeSecurity;
+		};
+		5741554C5400000000000067 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeCrypto;
+		};
+		5741554C5400000000000068 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeStorage;
+		};
+		5741554C540000000000006A = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeSecurity;
+		};
+		5741554C540000000000006B = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeCrypto;
+		};
+		5741554C540000000000006C = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeStorage;
+		};
+		5741554C5400000000000069 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = WaultKit;
+		};
+		5741554C5400000000000201 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WaultAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5741554C5400000000000203 = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 5741554C5400000000000200;
+		};
+		5741554C540000000000020F = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				AutoFillModel.swift,
+			);
+			target = 5741554C5400000000000014;
+		};
+		5741554C5400000000000204 = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				App/AppIdentity.swift,
+				App/BiometricNames.swift,
+				App/WaultMark.swift,
+				Screens/Shared.swift,
+			);
+			target = 5741554C5400000000000200;
+		};
+		5741554C5400000000000202 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5741554C5400000000000203,
+				5741554C540000000000020F,
+			);
+			path = WaultAutoFill;
+			sourceTree = "<group>";
+		};
+		5741554C5400000000000205 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C5400000000000206 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5741554C5400000000000220,
+				5741554C5400000000000221,
+				5741554C5400000000000222,
+				5741554C5400000000000223,
+				5741554C5400000000000224,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C5400000000000207 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C5400000000000200 /* WaultAutoFill */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5741554C5400000000000208;
+			buildPhases = (
+				5741554C5400000000000205,
+				5741554C5400000000000206,
+				5741554C5400000000000207,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5741554C5400000000000202,
+			);
+			name = WaultAutoFill;
+			packageProductDependencies = (
+				5741554C5400000000000210,
+				5741554C5400000000000211,
+				5741554C5400000000000212,
+				5741554C5400000000000213,
+				5741554C5400000000000214,
+			);
+			productName = WaultAutoFill;
+			productReference = 5741554C5400000000000201;
+			productType = "com.apple.product-type.app-extension";
+		};
+		5741554C540000000000020D = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5741554C540000000000020E,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5741554C540000000000020B = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5741554C5400000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 5741554C5400000000000200;
+			remoteInfo = WaultAutoFill;
+		};
+		5741554C540000000000020C = {
+			isa = PBXTargetDependency;
+			target = 5741554C5400000000000200;
+			targetProxy = 5741554C540000000000020B;
+		};
+		5741554C5400000000000209 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"CODE_SIGNING_ALLOWED[sdk=iphoneos*]" = NO;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = WaultAutoFill/WaultAutoFill.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WaultAutoFill/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Wault;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Wault uses Face ID to unlock your vault without typing your master password.";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WAULT_PRODUCT).autofill";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		5741554C540000000000020A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"CODE_SIGNING_ALLOWED[sdk=iphoneos*]" = NO;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = WaultAutoFill/WaultAutoFill.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WaultAutoFill/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Wault;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Wault uses Face ID to unlock your vault without typing your master password.";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WAULT_PRODUCT).autofill";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		5741554C5400000000000208 /* WaultAutoFill */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5741554C5400000000000209,
+				5741554C540000000000020A,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5741554C5400000000000210 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = WaultKit;
+		};
+		5741554C5400000000000211 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeUI;
+		};
+		5741554C5400000000000212 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeSecurity;
+		};
+		5741554C5400000000000213 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeCrypto;
+		};
+		5741554C5400000000000214 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeStorage;
+		};
+		5741554C5400000000000230 = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StadeUI;
+		};
+	};
+	rootObject = 5741554C5400000000000001 /* Project object */;
+}
