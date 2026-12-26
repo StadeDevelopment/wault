@@ -125,7 +125,8 @@ fun LockScreen(
                 password = ""
                 onWiped()
             }
-            UnlockOutcome.NotInitialized -> message = strings.vaultNotInitialized
+            UnlockOutcome.NotInitialized -> message =
+                if (container.vault.isInitialized()) strings.vaultFileDamaged else strings.vaultNotInitialized
             is UnlockOutcome.Error -> message = outcome.message
         }
     }

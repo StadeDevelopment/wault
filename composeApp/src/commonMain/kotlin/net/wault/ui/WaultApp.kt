@@ -178,6 +178,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
     var unlocked by remember { mutableStateOf(!container.credentialsPending && container.vault.isUnlocked()) }
     var barIntroPlayed by remember { mutableStateOf(false) }
     var duressRemoved by remember { mutableStateOf(false) }
+    var keyLostShown by remember { mutableStateOf(container.keyFileLost) }
     var measuredBarHeight by remember { mutableStateOf(0.dp) }
 
     val lockRequested by container.lockRequested.collectAsState()
@@ -382,13 +383,17 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
         }
     }
 
-    if (duressRemoved && unlocked) {
-        val strings = LocalStrings.current
-        AlertDialog(
-            onDismissRequest = { duressRemoved = false },
-            title = { Text(strings.duressRemovedTitle) },
-            text = { Text(strings.duressRemovedBody) },
-            confirmButton = { TextButton(onClick = { duressRemoved = false }) { Text(strings.close) } }
-        )
-    }
+    val strings = LocalStrings.current
+    if (duressRemoved && unlocked) Notice(strings.duressRemovedTitle, strings.duressRemovedBody) { duressRemoved = false }
+    if (keyLostShown) Notice(strings.vaultKeyLostTitle, strings.vaultKeyLostBody) { keyLostShown = false }
+}
+
+@Composable
+private fun Notice(title: String, body: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(LocalStrings.current.close) } }
+    )
 }

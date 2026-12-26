@@ -80,6 +80,10 @@ class AppContainer(
     val db: WaultDb
     private val driver: SqlDriver
 
+    @Volatile
+    var keyFileLost = false
+        private set
+
     init {
         val createdDriver = driverFactory.create(vault.databasePath())
         try {
@@ -91,12 +95,9 @@ class AppContainer(
         driver = createdDriver
         db = WaultDb(createdDriver)
         try {
-            if (!vault.isInitialized()) {
-                vault.destroyKeyMaterial()
-                clearRows()
-                runCatching { wipeHooks.clearBiometric() }
-                runCatching { wipeHooks.destroyIdentity() }
-            }
+            keyFileLost = !vault.isInitialized() && !vault.wipeWasInterrupted() && holdsRecords()
+            if (vault.isInitialized()) vault.forgetInterruptedWipe()
+            else if (!keyFileLost) startClean()
             val marker = db.waultDbQueries.getKv(PAIRING_COMMIT).executeAsOneOrNull()
             vault.recoverPairedDataKey(marker)
             if (marker != null) db.waultDbQueries.deleteKv(PAIRING_COMMIT)
@@ -165,7 +166,14 @@ class AppContainer(
             try {
                 val outcome = withContext(Dispatchers.Default) {
                     if (isClosed || epoch !== setupEpoch || !isAppInForeground.value || vault.isInitialized()) null
-                    else vault.setup(password).also { created = true }
+                    else {
+                        if (keyFileLost) {
+                            check(vault.keepDatabaseCopy()) { "encrypted records could not be kept" }
+                            startClean()
+                            keyFileLost = false
+                        }
+                        vault.setup(password).also { created = true }
+                    }
                 }
                 accepted = !isClosed && epoch === setupEpoch && isAppInForeground.value && vault.isUnlocked()
                 if (accepted) outcome else null
@@ -175,6 +183,18 @@ class AppContainer(
             }
         }
     }
+
+    private fun startClean() {
+        vault.destroyKeyMaterial()
+        clearRows()
+        runCatching { wipeHooks.clearBiometric() }
+        runCatching { wipeHooks.destroyIdentity() }
+        vault.forgetInterruptedWipe()
+    }
+
+    private fun holdsRecords(): Boolean =
+        db.waultDbQueries.selectAllItemsIncludingDeleted().executeAsList().isNotEmpty() ||
+            db.waultDbQueries.selectAllFolders().executeAsList().isNotEmpty()
 
     private fun syncPermitted() = !isClosed && !lockRequested.value && !credentialsPending &&
         vault.isUnlocked() && secrets.isSyncEnabled()

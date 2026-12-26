@@ -28,6 +28,9 @@ interface Vault {
     fun takeDuressRemovalNotice(): Boolean
     fun destroyKeyMaterial(): KeyMaterialDestruction
     fun wipe(): Boolean
+    fun wipeWasInterrupted(): Boolean
+    fun forgetInterruptedWipe()
+    fun keepDatabaseCopy(): Boolean
     fun keyMaterialRemains(): Boolean
     fun databaseFilesRemain(): Boolean
     fun metaPath(): String

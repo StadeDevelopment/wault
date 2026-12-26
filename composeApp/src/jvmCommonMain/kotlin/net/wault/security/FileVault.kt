@@ -24,6 +24,7 @@ private const val LOCKOUT_THRESHOLD = 5
 private const val KEY_COPY_PREFIX = ".wault-meta-"
 private const val SINGLE_WRITE_LIMIT = 1L shl 20
 private const val KEY_COPY_SUFFIX = ".tmp"
+private const val KEPT_DATABASE_PREFIX = "wault-kept-"
 private val VERIFIER_PLAINTEXT = "WAULT-VERIFY-01".encodeToByteArray()
 private val DURESS_PLAINTEXT = "WAULT-DURESS-01".encodeToByteArray()
 private val RECOVERY_INFO = "wault.recovery.v1".encodeToByteArray()
@@ -84,6 +85,7 @@ class FileVault(
     private val metaFile = File(rootDir, "wault.vault")
     private val stagedPairing = File(rootDir, "wault.pairing.pending")
     private val dbFile = File(rootDir, "wault.db")
+    private val wipeMarker = File(rootDir, "wault.wipe.pending")
 
     private val json = Json { prettyPrint = false; ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()
@@ -594,6 +596,10 @@ class FileVault(
         lock()
         cached = null
         val primaries = listOf(metaFile, stagedPairing).filter { it.exists() }
+        if (keyMaterialRemains()) {
+            runCatching { wipeMarker.createNewFile() }
+            syncDirectory()
+        }
         val unreadable = (primaries + keyCopies()).distinct().map { overwrite(it) }
         val copies = (primaries.map { moveAside(it) } + keyCopies()).distinct()
         copies.forEach { runCatching { if (it.exists()) deleteFile(it) } }
@@ -610,7 +616,25 @@ class FileVault(
         val key = destroyKeyMaterial()
         databaseFiles().filter { it.exists() }.forEach { runCatching { secureDelete(it) } }
         syncDirectory()
-        key.removed && !databaseFilesRemain()
+        (key.removed && !databaseFilesRemain()).also { if (it) forgetInterruptedWipe() }
+    }
+
+    override fun wipeWasInterrupted(): Boolean = !isInitialized() && (wipeMarker.exists() || keyCopies().isNotEmpty())
+
+    override fun forgetInterruptedWipe() {
+        wipeMarker.delete()
+    }
+
+    override fun keepDatabaseCopy(): Boolean = synchronized(lock) {
+        val copy = File(rootDir, KEPT_DATABASE_PREFIX + nowMillis() + "-" + crypto.randomBytes(4).toHex() + ".db")
+        runCatching {
+            for (suffix in listOf("", "-wal")) {
+                val source = File(dbFile.path + suffix)
+                if (source.exists()) Files.copy(source.toPath(), File(copy.path + suffix).toPath())
+            }
+            syncDirectory()
+            copy.length() == dbFile.length()
+        }.getOrDefault(false)
     }
 
     private fun moveAside(file: File): File {
@@ -656,7 +680,8 @@ class FileVault(
         rootDir.listFiles { file -> file.name.startsWith(KEY_COPY_PREFIX) && file.name.endsWith(KEY_COPY_SUFFIX) }?.toList().orEmpty()
 
     private fun databaseFiles(): List<File> =
-        listOf(dbFile, File(rootDir, "wault.db-wal"), File(rootDir, "wault.db-shm"), File(rootDir, "wault.db-journal"))
+        listOf(dbFile, File(rootDir, "wault.db-wal"), File(rootDir, "wault.db-shm"), File(rootDir, "wault.db-journal")) +
+            rootDir.listFiles { file -> file.name.startsWith(KEPT_DATABASE_PREFIX) }.orEmpty()
 
     override fun autoLockSeconds(): Int = (cached ?: readMeta())?.policy?.autoLockSeconds ?: AutoLock.IMMEDIATE
 
