@@ -54,6 +54,7 @@ import net.wault.item.VaultItem
 import net.wault.ui.SystemBackHandler
 import net.wault.ui.components.CircleBackButton
 import net.wault.folder.FolderIcons
+import net.wault.folder.unfiledItems
 import net.wault.ui.components.CircleIconButton
 import net.wault.ui.components.FolderDialog
 import net.wault.ui.components.CreateAction
@@ -97,7 +98,7 @@ fun VaultScreen(
     val searching = searchOpen && query.isNotBlank()
     val browsing = filter == VaultFilter.All && !searching
 
-    val unfiled = remember(items) { items.filter { it.folderId == null } }
+    val unfiled = remember(items, folders) { unfiledItems(items, folders) }
     val favorites = remember(items) { items.filter { it.favorite } }
 
     val scoped = remember(items, filter) {

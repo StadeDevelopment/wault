@@ -134,7 +134,7 @@ fun ItemDetailScreen(
                     DropdownMenuItem(
                         text = { Text(strings.noFolder) },
                         trailingIcon = {
-                            if (item.folderId == null) {
+                            if (folders.none { it.id == item.folderId }) {
                                 Icon(Icons.Filled.Check, contentDescription = null)
                             }
                         },

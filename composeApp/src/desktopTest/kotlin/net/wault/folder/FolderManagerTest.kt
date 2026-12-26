@@ -164,6 +164,21 @@ class FolderManagerTest {
     }
 
     @Test
+    fun `items of a deleted or unknown folder count as unfiled`() {
+        val kept = folders.create("Kept")
+        val removed = folders.create("Removed")
+        val inside = items.create(ItemContent.Note(title = "inside"), folderId = kept.id)
+        val orphan = items.create(ItemContent.Note(title = "orphan"), folderId = removed.id)
+        val unknown = items.create(ItemContent.Note(title = "unknown"), folderId = "missing")
+        val loose = items.create(ItemContent.Note(title = "loose"))
+        folders.delete(removed.id)
+        folders.load()
+        val unfiled = unfiledItems(items.items.value, folders.folders.value).map { it.id }.toSet()
+        assertEquals(setOf(orphan.id, unknown.id, loose.id), unfiled)
+        assertFalse(inside.id in unfiled)
+    }
+
+    @Test
     fun `a deleted folder moves to the new key with the rest`() {
         val removed = folders.create("Removed")
         folders.delete(removed.id)
