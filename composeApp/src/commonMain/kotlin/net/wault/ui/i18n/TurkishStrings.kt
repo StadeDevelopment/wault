@@ -26,6 +26,13 @@ object TurkishStrings : AppStrings() {
         "Ana parolanı unutursan kasana dönmenin tek yolu bu kurtarma anahtarı. " +
             "Hiçbir yerde saklanmıyor ve sana bir daha gösteremeyiz."
     override val recoveryKeySaved = "Yazdım"
+    override val recoveryKeyReminderTitle = "Kurtarma anahtarını kontrol et"
+    override val recoveryKeyReminderBody =
+        "Bu hatırlatmayı bir güncellemeden dolayı yapıyoruz. Var olan bir kasaya katılan cihazlarda " +
+            "kurtarma anahtarı hiç gösterilmemiş olabilir. Şimdi yeni bir anahtar oluşturabilirsin, " +
+            "o zaman bu cihazın eski anahtarı artık çalışmaz. Anahtarın varsa bir şey yapmana gerek yok."
+    override val recoveryKeyReminderCreate = "Yeni anahtar oluştur"
+    override val recoveryKeyReminderKnown = "Anahtarım var"
 
     override val unlockTitle = "Wault"
     override val unlockSubtitle = "Ana parolanı gir"

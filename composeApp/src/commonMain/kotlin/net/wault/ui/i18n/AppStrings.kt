@@ -25,6 +25,10 @@ abstract class AppStrings {
     abstract val recoveryKeyTitle: String
     abstract val recoveryKeyBody: String
     abstract val recoveryKeySaved: String
+    abstract val recoveryKeyReminderTitle: String
+    abstract val recoveryKeyReminderBody: String
+    abstract val recoveryKeyReminderCreate: String
+    abstract val recoveryKeyReminderKnown: String
 
     abstract val unlockTitle: String
     abstract val unlockSubtitle: String

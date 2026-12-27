@@ -189,14 +189,15 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
     val lockRequested by container.lockRequested.collectAsState()
 
     val scope = rememberCoroutineScope()
-    var finishingJoin by remember { mutableStateOf(false) }
+    var issuingRecoveryKey by remember { mutableStateOf(false) }
+    var recoveryKeyReminder by remember { mutableStateOf(false) }
 
-    fun finishJoining() {
-        if (finishingJoin) return
-        finishingJoin = true
+    fun showRecoveryKey(issue: suspend () -> String?) {
+        if (issuingRecoveryKey) return
+        issuingRecoveryKey = true
         scope.launch {
             try {
-                val recoveryKey = container.pendingRecoveryKey()
+                val recoveryKey = issue()
                 if (container.vault.isUnlocked()) {
                     if (recoveryKey != null) unlocked = false
                     nav.resetTo(recoveryKey?.let { Screen.Recovery(it) } ?: Screen.Vault)
@@ -205,7 +206,21 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
                 container.lockNow()
                 if (failure is CancellationException) throw failure
             } finally {
-                finishingJoin = false
+                issuingRecoveryKey = false
+            }
+        }
+    }
+
+    fun finishJoining() = showRecoveryKey { container.pendingRecoveryKey() }
+
+    fun checkRecoveryKeyReminder() {
+        recoveryKeyReminder = false
+        scope.launch {
+            recoveryKeyReminder = try {
+                container.isRecoveryKeyReminderDue()
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                false
             }
         }
     }
@@ -215,6 +230,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
     LaunchedEffect(lockRequested, unlocked) {
         if (container.lockRequested.value && unlocked) {
             unlocked = false
+            recoveryKeyReminder = false
             barIntroPlayed = false
             nav.resetTo(if (container.vault.isInitialized()) Screen.Lock else Screen.Onboarding)
         }
@@ -293,6 +309,7 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
                                     choosingPassword = container.vault.canResetMasterPassword()
                                     unlocked = true
                                     container.onUnlockedByUser()
+                                    checkRecoveryKeyReminder()
                                     nav.resetTo(Screen.Vault)
                                 }
                             },
@@ -420,6 +437,30 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
     if (duressRemoved && unlocked) Notice(strings.duressRemovedTitle, strings.duressRemovedBody) { duressRemoved = false }
     if (keyLostShown) Notice(strings.vaultKeyLostTitle, strings.vaultKeyLostBody) { keyLostShown = false }
     if (choosingPassword && unlocked) ChangeMasterPasswordDialog(container) { choosingPassword = false }
+    if (recoveryKeyReminder && unlocked && !duressRemoved && !keyLostShown) {
+        RecoveryKeyReminder(
+            onCreate = {
+                recoveryKeyReminder = false
+                showRecoveryKey { container.createRecoveryKey() }
+            },
+            onKnown = {
+                recoveryKeyReminder = false
+                scope.launch { container.recoveryKeyIsKnown() }
+            }
+        )
+    }
+}
+
+@Composable
+private fun RecoveryKeyReminder(onCreate: () -> Unit, onKnown: () -> Unit) {
+    val strings = LocalStrings.current
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(strings.recoveryKeyReminderTitle) },
+        text = { Text(strings.recoveryKeyReminderBody) },
+        confirmButton = { TextButton(onClick = onCreate) { Text(strings.recoveryKeyReminderCreate) } },
+        dismissButton = { TextButton(onClick = onKnown) { Text(strings.recoveryKeyReminderKnown) } }
+    )
 }
 
 @Composable
