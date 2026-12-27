@@ -51,7 +51,13 @@ internal class ClosingSqliteDriver(
     }
 
     override fun Connection.beginTransaction() {
-        prepareStatement("BEGIN TRANSACTION").use { it.execute() }
+        try {
+            prepareStatement("BEGIN IMMEDIATE TRANSACTION").use { it.execute() }
+        } catch (failure: Throwable) {
+            transaction = null
+            runCatching { closeConnection(this) }.onFailure(failure::addSuppressed)
+            throw failure
+        }
     }
 
     override fun Connection.endTransaction() {
