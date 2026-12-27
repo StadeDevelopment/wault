@@ -14,6 +14,7 @@ import net.wault.transport.DiscoverableTransport
 import net.wault.transport.TransportSettings
 import net.wault.transport.TransportType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,6 +35,10 @@ private const val HANDSHAKE_TIMEOUT_MS = 20_000L
 private const val EXCHANGE_TIMEOUT_MS = 60_000L
 private const val SYNC_INTERVAL_MS = 120_000L
 const val REDISCOVERY_ANNOUNCEMENT_WINDOW_MS = 5L * 60L * 1000L
+
+private class ExchangeTurn(val connection: Connection, val dialled: Boolean) {
+    val ended = CompletableDeferred<Unit>()
+}
 
 class SyncService(
     private val transports: ConnectionRegistry,
@@ -68,8 +73,7 @@ class SyncService(
         statuses.value[peerId] ?: PeerSyncStatus()
 
     private val peerAuth = SyncPeerAuth(platformCrypto())
-    private val exchangeLocks = mutableMapOf<String, Mutex>()
-    private val locksMutex = Mutex()
+    private val turns = mutableMapOf<String, ExchangeTurn>()
     private val lifecycle = Mutex()
     @Volatile
     private var running = false
@@ -179,6 +183,7 @@ class SyncService(
             lastDetail = result.exceptionOrNull()?.describe() ?: lastDetail
         }
 
+        if (statusOf(peerDeviceId).outcome == SyncOutcome.Succeeded) return
         if (reached) {
             record(peerDeviceId, SyncOutcome.Rejected, lastDetail)
         } else {
@@ -298,15 +303,16 @@ class SyncService(
             val advertised = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) {
                 channel.exchangeAddresses(connection, addressPayload())
             } ?: return false
-            val lock = lockFor(peerId)
-            if (!lock.tryLock()) return false
-            val completed = try {
-                withTimeoutOrNull(EXCHANGE_TIMEOUT_MS) {
-                    if (initiator) runInitiator(connection, peerId) else runResponder(connection, peerId)
-                } ?: false
-            } finally {
-                lock.unlock()
-            }
+            val completed = withTimeoutOrNull(EXCHANGE_TIMEOUT_MS) {
+                val opening = if (initiator) null else connection.receive() ?: return@withTimeoutOrNull false
+                val turn = ExchangeTurn(connection, dialled = initiator)
+                if (!takeTurn(peerId, turn)) return@withTimeoutOrNull false
+                try {
+                    if (opening == null) runInitiator(connection, peerId) else runResponder(connection, peerId, opening)
+                } finally {
+                    endTurn(peerId, turn)
+                }
+            } ?: false
             if (completed) {
                 val addresses = advertised.decodeToString().split(',').map(String::trim).filter(String::isNotEmpty)
                 rememberAddresses(peerId, addresses)
@@ -316,6 +322,22 @@ class SyncService(
         } finally {
             channel.close()
         }
+    }
+
+    private suspend fun takeTurn(peerId: String, turn: ExchangeTurn): Boolean {
+        while (true) {
+            val holder = withPairingLock(turns) {
+                turns[peerId].also { if (it == null) turns[peerId] = turn }
+            } ?: return true
+            if (turn.dialled) return false
+            if (holder.dialled && devices.localDevice().id > peerId) runCatching { holder.connection.close() }
+            holder.ended.await()
+        }
+    }
+
+    private fun endTurn(peerId: String, turn: ExchangeTurn) {
+        withPairingLock(turns) { turns.remove(peerId) }
+        turn.ended.complete(Unit)
     }
 
     private suspend fun runInitiator(connection: Connection, peerId: String): Boolean {
@@ -353,10 +375,10 @@ class SyncService(
         }
     }
 
-    private suspend fun runResponder(connection: Connection, peerId: String): Boolean {
+    private suspend fun runResponder(connection: Connection, peerId: String, opening: ByteArray): Boolean {
         var myGeneration = vault.keyGeneration()
 
-        var incoming = receiveSealed(connection, peerId) ?: return false
+        var incoming = openSealed(peerId, opening) ?: return false
 
         if (incoming is SyncMessage.Rekey) {
             val rekey = incoming
@@ -427,12 +449,13 @@ class SyncService(
 
     private suspend fun receiveSealed(connection: Connection, peerId: String): SyncMessage? {
         val frame = connection.receive() ?: return null
+        return openSealed(peerId, frame)
+    }
+
+    private suspend fun openSealed(peerId: String, frame: ByteArray): SyncMessage? {
         val plaintext = sessions.open(peerId, frame) ?: return null
         return runCatching { engine.decode(plaintext) }.getOrNull()
     }
-
-    private suspend fun lockFor(peerId: String): Mutex =
-        locksMutex.withLock { exchangeLocks.getOrPut(peerId) { Mutex() } }
 
     private fun candidateAddresses(onion: String?, lan: String?): List<String> {
         val discovered = transports.all()
