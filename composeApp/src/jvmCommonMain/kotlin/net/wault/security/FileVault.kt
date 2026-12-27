@@ -477,6 +477,28 @@ class FileVault(
         }
     }
 
+    override fun issueRecoveryKey(): String? = synchronized(lock) {
+        val dataKey = dek ?: throw VaultLockedException()
+        val activeKek = kek ?: return null
+        val meta = checkNotNull(readMeta()) { "vault metadata could not be read" }
+        val recoveryBytes = crypto.randomBytes(RECOVERY_LEN)
+        val salt = crypto.randomBytes(SALT_LEN)
+        val issuedKek = crypto.hkdf(recoveryBytes, salt, RECOVERY_INFO, KEK_LEN)
+        try {
+            val updated = meta.copy(
+                recovery = seal(issuedKek, dataKey),
+                recoverySalt = salt.toHex(),
+                recoveryKekWrapped = seal(activeKek, issuedKek)
+            )
+            writeMeta(updated)
+            cached = updated
+            return formatRecoveryKey(recoveryBytes)
+        } finally {
+            issuedKek.zero()
+            recoveryBytes.zero()
+        }
+    }
+
     override fun <T> withDataKey(block: (ByteArray) -> T): T {
         val key = dek ?: throw VaultLockedException()
         return block(key)

@@ -4,6 +4,7 @@ import net.wault.db.WaultDb
 
 private const val KV_BIOMETRIC_ENABLED = "security.biometricEnabled"
 private const val KV_SYNC_ENABLED = "security.syncEnabled"
+private const val KV_RECOVERY_KEY_PENDING = "security.recoveryKeyPending"
 private const val KV_LOCK_ON_BACKGROUND = "security.lockOnBackground"
 private const val KV_KDF_PROFILE = "security.kdfProfile"
 
@@ -50,6 +51,11 @@ class SecretStore(
     fun isLockOnBackgroundEnabled(): Boolean = flag(KV_LOCK_ON_BACKGROUND, default = true)
 
     fun setLockOnBackgroundEnabled(enabled: Boolean) = setFlag(KV_LOCK_ON_BACKGROUND, enabled)
+
+    fun isRecoveryKeyPending(): Boolean =
+        db.waultDbQueries.getKv(KV_RECOVERY_KEY_PENDING).executeAsOneOrNull()?.decodeToString() == "1"
+
+    fun setRecoveryKeyPending(pending: Boolean) = setFlag(KV_RECOVERY_KEY_PENDING, pending)
 
     fun kdfProfile(): String = readKv(KV_KDF_PROFILE)?.decodeToString() ?: "balanced"
 

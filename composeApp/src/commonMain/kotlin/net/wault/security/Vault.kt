@@ -11,6 +11,7 @@ interface Vault {
     fun changeMasterPassword(current: String, new: String): Boolean
     fun canResetMasterPassword(): Boolean
     fun resetMasterPassword(new: String): Boolean
+    fun issueRecoveryKey(): String?
     fun <T> withDataKey(block: (ByteArray) -> T): T
     fun <T> withDataKeyFor(generation: Int, block: (ByteArray) -> T): T?
     fun adoptDataKey(dataKey: ByteArray, masterPassword: String, generation: Int = 0)

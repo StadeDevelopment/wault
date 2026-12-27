@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import net.wault.ui.theme.WaultMark
 import net.wault.ui.i18n.LocalStrings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,6 +80,7 @@ fun LockScreen(
 
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var recoveryKey by remember { mutableStateOf<String?>(null) }
     var recoveryMode by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var lockoutUntil by remember { mutableStateOf(container.vault.lockoutUntilMillis()) }
@@ -131,6 +133,36 @@ fun LockScreen(
         }
     }
 
+    suspend fun finishUnlock() {
+        val pending = try {
+            container.pendingRecoveryKey()
+        } catch (failure: Exception) {
+            container.vault.lock()
+            if (failure is CancellationException) throw failure
+            completeUnlock(UnlockOutcome.Error(failure.message ?: "recovery key could not be issued"))
+            return
+        }
+        if (pending == null) completeUnlock(UnlockOutcome.Success)
+        else {
+            password = ""
+            message = null
+            recoveryKey = pending
+        }
+    }
+
+    recoveryKey?.let { key ->
+        RecoveryKeyScreen(
+            recoveryKey = key,
+            onCopy = { container.clipboard.copy(it, sensitive = true) },
+            onShown = { container.recoveryKeyShown() },
+            onAcknowledged = {
+                recoveryKey = null
+                if (container.vault.isUnlocked()) onUnlocked(UnlockOutcome.Success)
+            }
+        )
+        return
+    }
+
     fun submit() {
         if (busy || password.isEmpty() || !container.isAppInForeground.value) return
         busy = true
@@ -148,7 +180,8 @@ fun LockScreen(
                     wipe = { container.wipeAllData() }
                 )
                 if (result == null) password = ""
-                else if (result != UnlockOutcome.Success || container.vault.isUnlocked()) completeUnlock(result)
+                else if (result != UnlockOutcome.Success) completeUnlock(result)
+                else if (container.vault.isUnlocked()) finishUnlock()
             } finally {
                 busy = false
             }

@@ -53,6 +53,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
@@ -172,6 +173,7 @@ class AppContainer(
                             startClean()
                             keyFileLost = false
                         }
+                        secrets.setRecoveryKeyPending(true)
                         vault.setup(password).also { created = true }
                     }
                 }
@@ -180,6 +182,22 @@ class AppContainer(
             } finally {
                 if (created && !accepted) vault.lock()
                 settingUp = false
+            }
+        }
+    }
+
+    internal suspend fun pendingRecoveryKey(): String? = uiWork.withLock {
+        withContext(Dispatchers.IO) {
+            if (!secrets.isRecoveryKeyPending()) null
+            else vault.issueRecoveryKey().also { if (it == null) secrets.setRecoveryKeyPending(false) }
+        }
+    }
+
+    internal suspend fun recoveryKeyShown() {
+        isAppInForeground.first { it }
+        uiWork.withLock {
+            withContext(Dispatchers.IO) {
+                if (!isClosed) secrets.setRecoveryKeyPending(false)
             }
         }
     }

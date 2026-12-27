@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,10 +30,13 @@ import net.wault.ui.i18n.LocalStrings
 fun RecoveryKeyScreen(
     recoveryKey: String,
     onCopy: (String) -> Unit,
+    onShown: suspend () -> Unit,
     onAcknowledged: () -> Unit
 ) {
     val strings = LocalStrings.current
     var acknowledged by remember { mutableStateOf(false) }
+
+    LaunchedEffect(recoveryKey) { onShown() }
 
     Column(
         modifier = Modifier

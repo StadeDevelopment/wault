@@ -32,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import net.wault.AppContainer
 import net.wault.item.ItemType
 import net.wault.security.UnlockOutcome
@@ -185,6 +188,28 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
 
     val lockRequested by container.lockRequested.collectAsState()
 
+    val scope = rememberCoroutineScope()
+    var finishingJoin by remember { mutableStateOf(false) }
+
+    fun finishJoining() {
+        if (finishingJoin) return
+        finishingJoin = true
+        scope.launch {
+            try {
+                val recoveryKey = container.pendingRecoveryKey()
+                if (container.vault.isUnlocked()) {
+                    if (recoveryKey != null) unlocked = false
+                    nav.resetTo(recoveryKey?.let { Screen.Recovery(it) } ?: Screen.Vault)
+                }
+            } catch (failure: Exception) {
+                container.lockNow()
+                if (failure is CancellationException) throw failure
+            } finally {
+                finishingJoin = false
+            }
+        }
+    }
+
     SystemBackHandler(enabled = nav.canGoBack) { nav.back() }
 
     LaunchedEffect(lockRequested, unlocked) {
@@ -248,10 +273,15 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
                         is Screen.Recovery -> RecoveryKeyScreen(
                             recoveryKey = current.recoveryKey,
                             onCopy = { container.clipboard.copy(it, sensitive = true) },
+                            onShown = { container.recoveryKeyShown() },
                             onAcknowledged = {
-                                unlocked = true
-                                container.onUnlockedByUser()
-                                nav.resetTo(Screen.Vault)
+                                if (container.vault.isUnlocked()) {
+                                    unlocked = true
+                                    container.onUnlockedByUser()
+                                    nav.resetTo(Screen.Vault)
+                                } else {
+                                    nav.resetTo(Screen.Lock)
+                                }
                             }
                         )
 
@@ -323,9 +353,9 @@ private fun WaultNavHost(container: AppContainer, onWiped: () -> Unit) {
                             container = container,
                             masterPassword = current.masterPassword,
                             onBack = {
-                                if (current.masterPassword == null) nav.back() else nav.resetTo(Screen.Vault)
+                                if (current.masterPassword == null) nav.back() else finishJoining()
                             },
-                            onPaired = { nav.resetTo(Screen.Vault) }
+                            onPaired = { if (current.masterPassword == null) nav.resetTo(Screen.Vault) else finishJoining() }
                         )
 
                         is Screen.ItemDetail -> ItemDetailScreen(
