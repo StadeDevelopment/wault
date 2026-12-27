@@ -133,9 +133,9 @@ fun LockScreen(
         }
     }
 
-    suspend fun finishUnlock() {
+    suspend fun finishUnlock(openedWithRecoveryKey: Boolean) {
         val pending = try {
-            container.pendingRecoveryKey()
+            container.pendingRecoveryKey(openedWithRecoveryKey)
         } catch (failure: Exception) {
             container.vault.lock()
             if (failure is CancellationException) throw failure
@@ -181,7 +181,7 @@ fun LockScreen(
                 )
                 if (result == null) password = ""
                 else if (result != UnlockOutcome.Success) completeUnlock(result)
-                else if (container.vault.isUnlocked()) finishUnlock()
+                else if (container.vault.isUnlocked()) finishUnlock(recovery)
             } finally {
                 busy = false
             }

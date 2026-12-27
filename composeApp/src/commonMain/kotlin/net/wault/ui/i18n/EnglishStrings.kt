@@ -26,6 +26,13 @@ object EnglishStrings : AppStrings() {
         "This recovery key is the only way back into your vault if you forget your master password. " +
             "It is never stored anywhere but here, and we cannot show it to you again."
     override val recoveryKeySaved = "I have written it down"
+    override val recoveryKeyReminderTitle = "Check your recovery key"
+    override val recoveryKeyReminderBody =
+        "We are showing this reminder because of an update. On devices that joined an existing vault, " +
+            "the recovery key may never have been shown. You can create a new one now, and then the old key " +
+            "for this device stops working. If you have your key, you don't need to do anything."
+    override val recoveryKeyReminderCreate = "Create a new key"
+    override val recoveryKeyReminderKnown = "I have my key"
 
     override val unlockTitle = "Wault"
     override val unlockSubtitle = "Enter your master password"

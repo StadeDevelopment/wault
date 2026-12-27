@@ -25,6 +25,7 @@ import net.wault.security.SecretStore
 import net.wault.security.SensitiveClipboard
 import net.wault.security.UnlockAttempt
 import net.wault.security.Vault
+import net.wault.security.VaultLockedException
 import net.wault.security.VaultRotation
 import net.wault.security.KeyMaterialDestruction
 import net.wault.security.WipeHooks
@@ -186,10 +187,33 @@ class AppContainer(
         }
     }
 
-    internal suspend fun pendingRecoveryKey(): String? = uiWork.withLock {
+    internal suspend fun pendingRecoveryKey(openedWithRecoveryKey: Boolean = false): String? = uiWork.withLock {
         withContext(Dispatchers.IO) {
+            if (openedWithRecoveryKey) secrets.setRecoveryKeyPending(false)
             if (!secrets.isRecoveryKeyPending()) null
             else vault.issueRecoveryKey().also { if (it == null) secrets.setRecoveryKeyPending(false) }
+        }
+    }
+
+    internal suspend fun isRecoveryKeyReminderDue(): Boolean = uiWork.withLock {
+        withContext(Dispatchers.IO) {
+            !isClosed && vault.isUnlocked() && !secrets.hasRecoveryKeyState() && devices.peers().isNotEmpty()
+        }
+    }
+
+    internal suspend fun createRecoveryKey(): String? {
+        uiWork.withLock {
+            withContext(Dispatchers.IO) {
+                if (!vault.isUnlocked()) throw VaultLockedException()
+                secrets.setRecoveryKeyPending(true)
+            }
+        }
+        return pendingRecoveryKey()
+    }
+
+    internal suspend fun recoveryKeyIsKnown() = uiWork.withLock {
+        withContext(Dispatchers.IO) {
+            if (!isClosed) secrets.setRecoveryKeyPending(false)
         }
     }
 

@@ -55,6 +55,9 @@ class SecretStore(
     fun isRecoveryKeyPending(): Boolean =
         db.waultDbQueries.getKv(KV_RECOVERY_KEY_PENDING).executeAsOneOrNull()?.decodeToString() == "1"
 
+    fun hasRecoveryKeyState(): Boolean =
+        db.waultDbQueries.getKv(KV_RECOVERY_KEY_PENDING).executeAsOneOrNull() != null
+
     fun setRecoveryKeyPending(pending: Boolean) = setFlag(KV_RECOVERY_KEY_PENDING, pending)
 
     fun kdfProfile(): String = readKv(KV_KDF_PROFILE)?.decodeToString() ?: "balanced"
