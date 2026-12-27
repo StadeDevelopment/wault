@@ -281,26 +281,34 @@ class WipeInterruptionTest {
         fun stamp(name: String) {
             stamps.putIfAbsent(name, (System.nanoTime() - origin.get()) / 1_000_000)
         }
+        val keyFile = File(root, "wault.vault")
+        lateinit var target: AppContainer
+        fun observe() {
+            val gone = !keyFile.exists()
+            if (target.isClosed) stamp("blocked")
+            if (gone) stamp("originalGone")
+        }
         val vault = vaultIn(root, deleteFile = { file ->
-            if (file.name.startsWith(KEY_COPY_PREFIX)) stamp("overwritten")
+            if (file.name.startsWith(KEY_COPY_PREFIX)) {
+                observe()
+                stamp("overwritten")
+            }
             file.delete()
         })
         vault.setup(password)
         File(root, "tor").mkdirs()
         File(root, "tor/onion.key").writeText("ED25519-V3:" + "s".repeat(86) + "==")
         File(root, BIOMETRIC_STAND_IN).writeText("synthetic biometric unlock material")
-        val target = AppContainer(interruptionDatabase(), vault, wipeHooks = WipeHooks(
+        target = AppContainer(interruptionDatabase(), vault, wipeHooks = WipeHooks(
             clearBiometric = { clearBiometricStandIn(root).also { stamp("biometric") } },
             destroyIdentity = {
                 destroyOnionIdentity(root)
                 if (!File(root, "tor/onion.key").exists()) stamp("identity")
             }
         ))
-        val keyFile = File(root, "wault.vault")
         val watcher = thread(isDaemon = true) {
             while (!stamps.containsKey("originalGone") && !Thread.currentThread().isInterrupted) {
-                if (target.isClosed) stamp("blocked")
-                if (!keyFile.exists()) stamp("originalGone")
+                observe()
                 Thread.yield()
             }
         }
