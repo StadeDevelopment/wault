@@ -304,6 +304,15 @@ object TurkishStrings : AppStrings() {
     override val autofillAccessibilityTitle = "Erişilebilirlik ile doldurma"
     override val autofillAccessibilityBody = "Sistem otomatik doldurmayı yok sayan uygulama ve tarayıcılarda giriş alanlarının üzerinde Wault kutucuğu göster"
     override val autofillAccessibilityHint = "Wault ekranı yalnızca giriş alanlarını bulmak için okur. Hiçbir şey kaydedilmez veya gönderilmez."
+    override val accessibilityConsentTitle = "Wault erişilebilirliği kullansın mı?"
+    override val accessibilityConsentBody =
+        "Wault, otomatik doldurmayı desteklemeyen uygulama ve tarayıcılarda girişlerini doldurmak için Android'in AccessibilityService API'sini kullanır.\n\n" +
+            "Açık olduğu sürece Wault, kullandığın ekranın içeriğini okuyabilir. Buna uygulamanın adı ve metin alanları da dahildir. " +
+            "Bunu yalnızca giriş alanlarını bulmak, Wault kutucuğunu göstermek ve seçtiğin girişi doldurmak için kullanır.\n\n" +
+            "Bu bilgiler cihazında kalır. Saklanmaz, gönderilmez ve paylaşılmaz. " +
+            "Bu özellik isteğe bağlıdır, Android ayarlarından istediğin zaman kapatabilirsin."
+    override val accessibilityConsentAccept = "Kabul ediyorum"
+    override val accessibilityConsentDecline = "Hayır, teşekkürler"
     override val autofillOverlayTitle = "Diğer uygulamaların üzerinde göster"
     override val autofillOverlayBody = "Wault kutucuğunu diğer uygulamaların üzerinde göstermek için gerekli"
     override val autofillEnabled = "Açık"
@@ -322,6 +331,7 @@ object TurkishStrings : AppStrings() {
     override val aboutLicense = "Lisans"
     override val aboutPrivacy = "Gizlilik"
     override val aboutPrivacyBody = "Analitik yok, telemetri yok, çökme raporu yok. Wault'u nasıl kullandığına dair hiçbir şey cihazından çıkmaz."
+    override val aboutPrivacyPolicy = "Gizlilik politikası"
     override val aboutNoServers = "Sunucu yok"
     override val aboutNoServersBody = "Kasan cihazlarında durur ve doğrudan aralarında eşitlenir. Hesap yoktur, ele geçirilecek bir şey yoktur."
 

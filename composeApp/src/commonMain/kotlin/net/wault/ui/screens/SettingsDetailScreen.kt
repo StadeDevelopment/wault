@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import net.wault.APP_VERSION
 import net.wault.AppContainer
@@ -358,6 +359,18 @@ private fun AutofillSection(container: AppContainer) {
         open()
     }
 
+    var askingAccessibility by remember { mutableStateOf(false) }
+
+    if (askingAccessibility) {
+        AccessibilityConsentDialog(
+            onAccept = {
+                askingAccessibility = false
+                leaveFor { openAccessibilityFillSettings() }
+            },
+            onDecline = { askingAccessibility = false }
+        )
+    }
+
     if (!isAutofillServiceSupported() && !isAccessibilityFillSupported()) {
         SettingsGroup {
             row {
@@ -392,7 +405,9 @@ private fun AutofillSection(container: AppContainer) {
                     subtitle = strings.autofillAccessibilityBody,
                     icon = Icons.Default.Accessibility,
                     trailing = { StatusPill(accessibilityOn) },
-                    onClick = { leaveFor { openAccessibilityFillSettings() } }
+                    onClick = {
+                        if (accessibilityOn) leaveFor { openAccessibilityFillSettings() } else askingAccessibility = true
+                    }
                 )
             }
 
@@ -684,8 +699,11 @@ private fun LanguageSection() {
     )
 }
 
+internal const val PRIVACY_POLICY_URL = "https://wault.stade.dev/#privacy"
+
 @Composable
 private fun AboutSection(onOpenLicenses: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
     val strings = LocalStrings.current
 
     SettingsGroup {
@@ -705,6 +723,13 @@ private fun AboutSection(onOpenLicenses: () -> Unit) {
             SettingsRow(
                 title = strings.aboutPrivacy,
                 subtitle = strings.aboutPrivacyBody
+            )
+        }
+        row {
+            SettingsRow(
+                title = strings.aboutPrivacyPolicy,
+                subtitle = PRIVACY_POLICY_URL.removePrefix("https://"),
+                onClick = { runCatching { uriHandler.openUri(PRIVACY_POLICY_URL) } }
             )
         }
         row {

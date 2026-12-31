@@ -288,6 +288,10 @@ abstract class AppStrings {
     abstract val autofillAccessibilityTitle: String
     abstract val autofillAccessibilityBody: String
     abstract val autofillAccessibilityHint: String
+    abstract val accessibilityConsentTitle: String
+    abstract val accessibilityConsentBody: String
+    abstract val accessibilityConsentAccept: String
+    abstract val accessibilityConsentDecline: String
     abstract val autofillOverlayTitle: String
     abstract val autofillOverlayBody: String
     abstract val autofillEnabled: String
@@ -305,6 +309,7 @@ abstract class AppStrings {
     abstract val aboutLicense: String
     abstract val aboutPrivacy: String
     abstract val aboutPrivacyBody: String
+    abstract val aboutPrivacyPolicy: String
     abstract val aboutNoServers: String
     abstract val aboutNoServersBody: String
 

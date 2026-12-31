@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +29,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private const val MIN_MASTER_PASSWORD_LENGTH = 12
+
+@Composable
+internal fun AccessibilityConsentDialog(onAccept: () -> Unit, onDecline: () -> Unit) {
+    val strings = LocalStrings.current
+
+    AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text(strings.accessibilityConsentTitle) },
+        text = {
+            Text(
+                strings.accessibilityConsentBody,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            )
+        },
+        confirmButton = { TextButton(onClick = onAccept) { Text(strings.accessibilityConsentAccept) } },
+        dismissButton = { TextButton(onClick = onDecline) { Text(strings.accessibilityConsentDecline) } }
+    )
+}
 
 @Composable
 internal fun BiometricEnrollDialog(

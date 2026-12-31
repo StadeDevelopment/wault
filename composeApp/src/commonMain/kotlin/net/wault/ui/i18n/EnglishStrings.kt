@@ -306,6 +306,15 @@ object EnglishStrings : AppStrings() {
     override val autofillAccessibilityTitle = "Accessibility autofill"
     override val autofillAccessibilityBody = "Show a Wault tile over login fields in apps and browsers that ignore system autofill"
     override val autofillAccessibilityHint = "Wault reads the screen only to spot login fields. Nothing is recorded or sent anywhere."
+    override val accessibilityConsentTitle = "Allow Wault to use accessibility?"
+    override val accessibilityConsentBody =
+        "Wault uses Android's AccessibilityService API to fill your logins in apps and browsers that do not support autofill.\n\n" +
+            "While it is on, Wault can read the content of the screen you are using, including the name of the app and its text fields. " +
+            "It uses this only to find login fields, show the Wault tile and fill in the login you choose.\n\n" +
+            "This information stays on your device. It is not stored, sent or shared. " +
+            "The feature is optional and you can turn it off at any time in Android settings."
+    override val accessibilityConsentAccept = "Agree"
+    override val accessibilityConsentDecline = "No thanks"
     override val autofillOverlayTitle = "Draw over other apps"
     override val autofillOverlayBody = "Required to show the Wault tile on top of other apps"
     override val autofillEnabled = "On"
@@ -324,6 +333,7 @@ object EnglishStrings : AppStrings() {
     override val aboutLicense = "Licence"
     override val aboutPrivacy = "Privacy"
     override val aboutPrivacyBody = "No analytics, no telemetry, no crash reporting. Nothing about how you use Wault leaves your device."
+    override val aboutPrivacyPolicy = "Privacy policy"
     override val aboutNoServers = "No servers"
     override val aboutNoServersBody = "Your vault lives on your devices and syncs directly between them. There is no account and nothing to breach."
 
