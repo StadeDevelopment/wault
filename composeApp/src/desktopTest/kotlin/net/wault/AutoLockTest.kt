@@ -95,6 +95,37 @@ class AutoLockTest {
     }
 
     @Test
+    fun `a fill screen opened after the app left counts as foreground`() {
+        val container = newContainer()
+        container.secrets.setAutoLockSeconds(AutoLock.IMMEDIATE)
+        container.onScreenStarted()
+        container.onScreenStopped()
+        assertFalse(container.isAppInForeground.value)
+
+        container.onScreenStarted()
+
+        assertTrue(container.isAppInForeground.value)
+        assertFalse(container.vault.isUnlocked())
+        container.onScreenStopped()
+        assertFalse(container.isAppInForeground.value)
+    }
+
+    @Test
+    fun `moving between two screens keeps the vault open`() {
+        val container = newContainer()
+        container.secrets.setAutoLockSeconds(AutoLock.IMMEDIATE)
+        container.onScreenStarted()
+
+        container.onScreenStarted()
+        container.onScreenStopped()
+
+        assertTrue(container.isAppInForeground.value)
+        assertTrue(container.vault.isUnlocked())
+        container.onScreenStopped()
+        assertFalse(container.vault.isUnlocked())
+    }
+
+    @Test
     fun `never keeps the vault open however long the app is away`() {
         val container = newContainer()
         container.secrets.setAutoLockSeconds(AutoLock.NEVER)

@@ -132,6 +132,17 @@ class AutofillUnlockActivity : FragmentActivity() {
         return if (filled) builder.build() else null
     }
 
+    override fun onStart() {
+        super.onStart()
+        net.wault.MainActivity.currentActivity = this
+        container?.onScreenStarted()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        container?.onScreenStopped()
+    }
+
     override fun onDestroy() {
         if (net.wault.MainActivity.currentActivity === this) {
             net.wault.MainActivity.currentActivity = null

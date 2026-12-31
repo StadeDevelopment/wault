@@ -298,6 +298,8 @@ class AppContainer(
     @Volatile
     private var externalFlowDepth: Int = 0
 
+    private var startedScreens = 0
+
     private var expiryJob: Job? = null
 
     fun beginExternalFlow() {
@@ -327,6 +329,16 @@ class AppContainer(
             lockRequested.value = true
             clearDeadline()
         }
+    }
+
+    fun onScreenStarted() {
+        startedScreens += 1
+        onEnterForeground()
+    }
+
+    fun onScreenStopped() {
+        startedScreens = (startedScreens - 1).coerceAtLeast(0)
+        if (startedScreens == 0) onEnterBackground()
     }
 
     fun onEnterBackground() {

@@ -31,12 +31,13 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        container?.onEnterForeground()
+        currentActivity = this
+        container?.onScreenStarted()
     }
 
     override fun onStop() {
         super.onStop()
-        container?.onEnterBackground()
+        container?.onScreenStopped()
     }
 
     override fun onDestroy() {
