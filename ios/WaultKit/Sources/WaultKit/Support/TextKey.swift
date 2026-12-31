@@ -5,29 +5,33 @@ public enum TextKey: String, CaseIterable, Sendable {
     case aboutPrivacyBody
     case addItem
     case addToFavorites
-    case allItems
     case authenticatorEmptyBody
     case authenticatorEmptyTitle
     case authenticatorImport
     case authenticatorImportBody
     case authenticatorImportUnrecognised
-    case authenticatorImported
     case authenticatorIssuer
     case authenticatorPaste
     case authenticatorPastePlaceholder
+    case authenticatorPickImage
     case authenticatorSecret
     case authenticatorSecretHint
     case authenticatorSecretInvalid
+    case autofillDisabled
+    case autofillEmpty
+    case autofillEnabled
+    case autofillMatches
+    case autofillNoVault
+    case autofillOthers
+    case autofillServiceBody
+    case autofillServiceTitle
+    case autofillTitle
+    case autofillUnavailable
     case autoLockHours
     case autoLockImmediate
     case autoLockMinutes
     case autoLockNever
     case autoLockSeconds
-    case autofillEmpty
-    case autofillMatches
-    case autofillNoVault
-    case autofillOthers
-    case autofillTitle
     case back
     case biometricBody
     case biometricEnrollSubtitle
@@ -44,18 +48,17 @@ public enum TextKey: String, CaseIterable, Sendable {
     case confirm
     case copied
     case copy
-    case createMenuTitle
     case createVault
     case currentPasswordLabel
     case customFieldAdd
     case customFieldConceal
     case customFieldName
-    case customFieldOptions
     case customFieldRemove
-    case customFieldValue
     case customFields
+    case customFieldValue
     case databaseSchemaFailedBody
     case databaseSchemaFailedTitle
+    case daysAgo
     case delete
     case deleteFolder
     case deleteFolderBody
@@ -78,10 +81,9 @@ public enum TextKey: String, CaseIterable, Sendable {
     case editFolder
     case entropyBits
     case favorites
-    case fieldCardNumber
     case fieldCardholder
+    case fieldCardNumber
     case fieldExpiry
-    case fieldFolder
     case fieldNotes
     case fieldPassword
     case fieldSecurityCode
@@ -102,6 +104,7 @@ public enum TextKey: String, CaseIterable, Sendable {
     case generatorPassphrase
     case generatorPassword
     case generatorSymbols
+    case generatorTitle
     case generatorUppercase
     case generatorWords
     case healthAllClear
@@ -109,13 +112,14 @@ public enum TextKey: String, CaseIterable, Sendable {
     case healthMissingTotp
     case healthOld
     case healthOldDetail
-    case healthReuseGroup
     case healthReused
-    case healthReusedDetail
+    case healthReuseGroup
+    case healthReuseGroupBody
     case healthScore
     case healthTitle
     case healthWeak
     case hidePassword
+    case hoursAgo
     case iconBank
     case iconCloud
     case iconFamily
@@ -143,13 +147,14 @@ public enum TextKey: String, CaseIterable, Sendable {
     case importDeleteFile
     case importDone
     case importEncrypted
-    case importPasswordsTitle
+    case importItemsPreview
     case importPreview
     case importRowsSkipped
     case importSkipped
     case importTitle
     case importUnrecognised
     case itemCount
+    case justNow
     case keepEditing
     case lastSynced
     case loading
@@ -158,6 +163,7 @@ public enum TextKey: String, CaseIterable, Sendable {
     case masterPasswordLabel
     case masterPasswordMismatch
     case masterPasswordTooWeak
+    case minutesAgo
     case newAuthenticator
     case newCard
     case newFolder
@@ -170,21 +176,22 @@ public enum TextKey: String, CaseIterable, Sendable {
     case noFolder
     case noResults
     case onboardingBody
-    case onboardingJoinHint
     case onboardingTitle
     case openSourceLicenses
+    case openSourceLicensesCollapsed
+    case openSourceLicensesExpanded
     case openSourceLicensesIntro
     case openSourceLicensesSource
+    case openSourceLicensesSubtitle
     case openSourceLicensesText
     case openSourceLicensesUnavailable
     case operationFailed
     case pairAddress
-    case pairAgainBody
-    case pairAgainTitle
     case pairApprove
     case pairCodeUnrecognised
     case pairConnecting
     case pairCopyCode
+    case pairDevice
     case pairDone
     case pairEnterCodeBody
     case pairEnterCodeLabel
@@ -201,14 +208,20 @@ public enum TextKey: String, CaseIterable, Sendable {
     case pairFailedTimedOut
     case pairFailedUnreachable
     case pairFailedUpdate
+    case pairJoinAction
     case pairJoinBody
-    case pairJoinTitle
     case pairJoinUnavailable
+    case pairMismatch
+    case pairNoCameraHere
+    case pairPasteInstead
     case pairPastePlaceholder
+    case pairRetry
     case pairScanInstruction
+    case pairScanQr
+    case pairScanTab
     case pairShowQr
-    case pairShowQrBody
     case pairShowThisCode
+    case pairTitle
     case pairVerifyBody
     case pairVerifyTitle
     case pairWaiting
@@ -237,7 +250,6 @@ public enum TextKey: String, CaseIterable, Sendable {
     case revokeNeedsPassword
     case save
     case scanCameraDenied
-    case scanChooseImage
     case scanImageNoCode
     case scanInstruction
     case scanNoCamera
@@ -249,13 +261,18 @@ public enum TextKey: String, CaseIterable, Sendable {
     case selectItem
     case settingsAbout
     case settingsAboutBody
+    case settingsAboutSectionBody
     case settingsAppearance
+    case settingsAppearanceBody
+    case settingsAutofillSection
+    case settingsAutofillSectionBody
     case settingsAutoLock
     case settingsAutoLockHint
     case settingsChangeMasterPassword
     case settingsChangeMasterPasswordBody
     case settingsClipboardClear
-    case settingsData
+    case settingsDataSection
+    case settingsDataSectionBody
     case settingsDevicesCount
     case settingsDevicesNone
     case settingsDuressPassword
@@ -263,9 +280,20 @@ public enum TextKey: String, CaseIterable, Sendable {
     case settingsDuressPasswordNone
     case settingsDuressPasswordSet
     case settingsLanguage
+    case settingsLanguageBody
+    case settingsLanguageSectionBody
+    case settingsLocalNetwork
+    case settingsLocalNetworkBody
     case settingsRemoveDuress
     case settingsSecurity
+    case settingsSecurityBody
+    case settingsSyncEnabled
+    case settingsSyncEnabledBody
+    case settingsSyncSection
+    case settingsSyncSectionBody
     case settingsTheme
+    case settingsTitle
+    case settingsWipeKeyFailed
     case settingsWipeResidueFailed
     case settingsWipeVault
     case settingsWipeVaultBody
@@ -308,7 +336,6 @@ public enum TextKey: String, CaseIterable, Sendable {
     case uriMatchStartsWith
     case uriMatchTitle
     case uriRemove
-    case usePassword
     case useRecoveryKey
     case vaultEmptyBody
     case vaultEmptyTitle
@@ -316,7 +343,6 @@ public enum TextKey: String, CaseIterable, Sendable {
     case vaultUnreadableTitle
     case version
     case versionTitle
-    case wipeConfirm
     case wrongCurrentPassword
     case wrongPassword
     case wrongPasswordRemaining

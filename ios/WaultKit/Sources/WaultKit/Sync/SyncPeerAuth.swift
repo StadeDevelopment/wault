@@ -1,7 +1,7 @@
 import Foundation
 import StadeCrypto
 
-protocol SyncConnection: Sendable {
+protocol SyncConnection: AnyObject, Sendable {
     var remoteHost: String? { get async }
     func send(_ frame: Data) async throws
     func receive() async throws -> Data?

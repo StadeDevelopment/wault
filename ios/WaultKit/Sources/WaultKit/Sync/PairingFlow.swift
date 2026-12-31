@@ -45,13 +45,13 @@ extension VaultSession {
         try isUnlocked && vault.canAdoptPairedKey && peers.canAdoptVault()
     }
 
-    func pairingOffer(vaultId: String? = nil, address: String?) throws -> PairingOffer {
+    func pairingOffer(vaultId: String? = nil, address: String?, onion: String? = nil) throws -> PairingOffer {
         guard isUnlocked, let vaultId = vaultId ?? vault.vaultId else { throw VaultFailure.locked }
         let local = try device.device()
         return PairingOffer(
             vaultId: vaultId, deviceId: local.id, label: local.label, platform: local.platform,
             signingKey: local.signing.publicKey, agreementKey: local.agreement.publicKey,
-            onionAddress: nil, lanAddress: address, nonce: try CoreCrypto.randomBytes(32)
+            onionAddress: onion, lanAddress: address, nonce: try CoreCrypto.randomBytes(32)
         )
     }
 

@@ -12,25 +12,24 @@ struct AutoFillScreen: View {
     @State private var query = ""
 
     var body: some View {
-        NavigationStack {
-            Screen {
+        VStack(spacing: 0) {
+            TitleRow(title: model.strings(.autofillTitle)) {
+                CircleIconButton(icon: .close, label: model.strings(.cancel), identifier: "cancel", action: cancel)
+            }
+            Page {
                 switch model.stage {
                 case .opening: ProgressView().frame(maxWidth: .infinity, minHeight: 240)
-                case .noVault:
-                    StadeEmptyState(systemImage: "lock.slash", title: model.strings(.autofillNoVault), message: "")
+                case .noVault: EmptyMessage(title: model.strings(.autofillNoVault))
                 case .locked: lock
                 case .unlocked: list
                 }
             }
-            .navigationTitle(model.strings(.autofillTitle))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(model.strings(.cancel), action: cancel) }
-            }
         }
+        .environment(\.strings, model.strings)
         .tint(palette.primary.color)
-        .font(StadeFont.body)
+        .typography(.bodyMedium)
         .foregroundStyle(palette.onBackground.color)
+        .background(palette.background.color, ignoresSafeAreaEdges: .all)
         .task {
             await model.open()
             await model.unlockWithBiometrics()
@@ -38,63 +37,48 @@ struct AutoFillScreen: View {
     }
 
     @ViewBuilder private var lock: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            StadeSecretField(
-                text: $password,
-                labels: .init(
-                    title: model.strings(.masterPasswordLabel), reveal: model.strings(.revealPassword), hide: model.strings(.hidePassword)
-                ),
-                identifier: "masterPassword", submitLabel: .go, isInvalid: model.message != nil, onSubmit: unlock
-            )
-            if let message = model.message { ErrorText(text: text(for: message)) }
-            Button(action: unlock) {
-                if model.busy { ProgressView().tint(.gray) } else { Text(model.strings(.unlock)) }
-            }
-            .buttonStyle(StadeFilledButtonStyle())
+        OutlinedField(
+            title: model.strings(.masterPasswordLabel), text: $password, identifier: "masterPassword", kind: .secret,
+            isInvalid: model.message != nil, submitLabel: .go, onSubmit: unlock
+        )
+        if let message = model.message { ErrorText(text: text(for: message)).padding(.top, 8) }
+        Button(model.strings(.unlock), action: unlock)
+            .buttonStyle(.action(.filled, fills: true))
             .disabled(model.busy || password.isBlank)
-            if model.canUseBiometrics {
-                Button { Task { await model.unlockWithBiometrics() } } label: {
-                    Label(
-                        model.strings(.unlockWith, model.biometricAvailability.name),
-                        systemImage: model.biometricAvailability.symbol
-                    )
-                }
-                .buttonStyle(StadeFilledButtonStyle(.tonal))
+            .padding(.top, 16)
+        if model.canUseBiometrics {
+            Button(model.strings(.unlockWith, model.biometricAvailability.name)) { Task { await model.unlockWithBiometrics() } }
+                .buttonStyle(.action(.text, fills: true))
                 .disabled(model.busy)
-            }
+                .padding(.top, 8)
         }
-        .padding(.top, 12)
     }
 
     @ViewBuilder private var list: some View {
-        FieldText(title: model.strings(.search), text: $query, identifier: "autofillSearch").padding(.top, 12)
+        OutlinedField(title: model.strings(.search), text: $query, identifier: "autofillSearch", submitLabel: .search)
         let matches = query.isBlank ? model.matches : []
         let known = Set(matches.map(\.id))
         let others = ItemSearch.filter(model.logins, query: query).filter { !known.contains($0.id) }
         if let service = model.services.first, !matches.isEmpty {
-            StadeSectionLabel(model.strings(.autofillMatches, LoginMatcher.displayName(service)))
+            SectionLabel(model.strings(.autofillMatches, LoginMatcher.displayName(service)))
             rows(matches)
         }
         if !others.isEmpty {
-            StadeSectionLabel(model.strings(.autofillOthers))
+            SectionLabel(model.strings(.autofillOthers))
             rows(others)
         }
         if matches.isEmpty, others.isEmpty {
-            StadeEmptyState(
-                systemImage: "magnifyingglass",
-                title: model.strings(model.logins.isEmpty ? .autofillEmpty : .noResults), message: query
-            )
+            EmptyMessage(title: model.strings(model.logins.isEmpty ? .autofillEmpty : .noResults), message: query)
         }
     }
 
     private func rows(_ items: [VaultItem]) -> some View {
-        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-            RowButton(
-                title: item.displayTitle, subtitle: item.subtitle, systemImage: item.type.symbol,
-                position: .at(index, of: items.count)
-            ) {
-                if let credential = model.credential(for: item) { choose(credential) }
-            } trailing: { Chevron() }
+        RowGroup {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                RowButton(title: item.displayTitle, subtitle: item.subtitle, icon: item.type.icon, position: .at(index, of: items.count)) {
+                    if let credential = model.credential(for: item) { choose(credential) }
+                }
+            }
         }
     }
 

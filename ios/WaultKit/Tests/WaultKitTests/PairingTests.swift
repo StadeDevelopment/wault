@@ -153,6 +153,18 @@ func synchronize(_ from: Node, _ to: Node, links: (MemoryLink, MemoryLink) = Mem
 
 @Suite("Pairing and sync between two vaults", .timeLimit(.minutes(1)))
 struct PairingTests {
+    @Test func aJoinedVaultOffersARecoveryKeyThatOpensTheSharedRecords() async throws {
+        let host = try await Node("Host"), joiner = try await Node("Joiner")
+        _ = try await host.add("Shared")
+        #expect(try await pair(host, joiner) == (.paired(label: "Joiner"), .paired(label: "Host")))
+        #expect(try await synchronize(joiner, host) == (true, true))
+        let key = try #require(try await joiner.session.pendingRecoveryKey())
+        await joiner.session.lock()
+        #expect(try await joiner.session.unlockWithRecoveryKey(key) == .success)
+        #expect(await joiner.titles() == ["Shared"])
+        #expect(try await joiner.session.pairedDevices().count == 1)
+    }
+
     @Test func aNewDeviceAdoptsTheVaultAndSyncsBothWays() async throws {
         let host = try await Node("Host"), joiner = try await Node("Joiner")
         _ = try await host.add("From host")

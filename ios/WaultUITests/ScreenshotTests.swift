@@ -32,10 +32,7 @@ final class ScreenshotTests: XCTestCase {
         }
         launch("tr", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         tour("tr-large-text-")
-        reveal(app.buttons["wipe"])
-        app.buttons["wipe"].tap()
-        app.alerts.buttons["Kasayı yok et"].tap()
-        XCTAssertTrue(app.buttons["createVault"].waitForExistence(timeout: 15))
+        wipe()
     }
 
     func testNewScreens() throws {
@@ -62,7 +59,7 @@ final class ScreenshotTests: XCTestCase {
             for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
                 XCUIDevice.shared.orientation = orientation
                 let prefix = "ipad-\(language)-\(theme)-\(orientation == .portrait ? "portrait" : "landscape")-"
-                if !row("GitHub").waitForExistence(timeout: 5) { app.navigationBars.buttons.element(boundBy: 0).tap() }
+                if !row("GitHub").waitForExistence(timeout: 5) { app.showList() }
                 row("GitHub").tap()
                 XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 5))
                 if orientation == .landscapeLeft { XCTAssertTrue(row("Mail").isHittable) }
@@ -103,32 +100,33 @@ final class ScreenshotTests: XCTestCase {
         row("Kart").tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 5))
         capture(prefix + "card")
-        app.buttons["edit"].tap()
-        reveal(app.buttons["customOptions"])
+        app.buttons["edit"].tapWhenStill()
+        reveal(app.switches.element(boundBy: 0))
         capture(prefix + "custom-fields")
-        app.buttons["cancel"].tap()
-        app.openTab(4)
+        app.goBack()
+        app.openSettings("security")
         reveal(app.buttons["duressPassword"])
         app.buttons["duressPassword"].tap()
         XCTAssertTrue(app.secureTextFields["newDuress"].waitForExistence(timeout: 5))
         capture(prefix + "duress")
         app.buttons["cancel"].tap()
-        reveal(app.buttons["devices"])
+        app.openSettings("sync")
         capture(prefix + "settings-devices")
         app.buttons["devices"].tap()
-        XCTAssertTrue(app.buttons["pairScan"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pairDevice"].waitForExistence(timeout: 5))
         capture(prefix + "devices")
+        app.buttons["pairDevice"].tap()
+        XCTAssertTrue(app.buttons["pairScan"].waitForExistence(timeout: 20))
+        capture(prefix + "pairing")
         reveal(app.buttons["pairScan"])
         app.buttons["pairScan"].tap()
         XCTAssertTrue(app.buttons["scanCancel"].waitForExistence(timeout: 5))
         capture(prefix + "scan")
         app.buttons["scanCancel"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        reveal(app.buttons["importPasswords"])
-        app.buttons["importPasswords"].tap()
-        XCTAssertTrue(app.buttons["importFile"].waitForExistence(timeout: 5))
-        capture(prefix + "import")
-        app.buttons["cancel"].tap()
+        for section in ["appearance", "autofill", "data", "language", "about"] {
+            app.openSettings(section)
+            capture(prefix + "settings-" + section)
+        }
         if prefix.contains("largest") {
             for (index, name) in [(0, "vault"), (1, "codes"), (2, "generator"), (3, "health")] {
                 app.openTab(index)
@@ -145,10 +143,10 @@ final class ScreenshotTests: XCTestCase {
     }
 
     private func wipe() {
-        app.openTab(4)
+        app.openSettings("data")
         reveal(app.buttons["wipe"])
         app.buttons["wipe"].tap()
-        app.alerts.buttons["Kasayı yok et"].tap()
+        app.confirmDialog()
         XCTAssertTrue(app.buttons["createVault"].waitForExistence(timeout: 15))
     }
 
@@ -167,10 +165,10 @@ final class ScreenshotTests: XCTestCase {
                 type(username, into: app.textFields["username"])
                 if secret.isEmpty {
                     app.buttons["openGenerator"].tap()
-                    app.buttons["useGenerated"].tap()
                 } else {
                     type(secret, into: app.secureTextFields["password"])
                 }
+                reveal(app.textFields["website"])
                 type("https://github.com", into: app.textFields["website"])
             }
         }
@@ -178,14 +176,14 @@ final class ScreenshotTests: XCTestCase {
             type("Kiler listesi", into: app.textFields["title"])
         }
         app.openTab(1)
-        app.buttons["Import from another app"].firstMatch.tap()
+        app.buttons["importCodes"].tap()
         let codes = ["GitHub:octocat", "Örnek Banka:synthetic", "Mail:synthetic"].map {
             "otpauth://totp/\($0)?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
         }
         type(codes.joined(separator: "\n"), into: app.descendants(matching: .any).matching(identifier: "importText").firstMatch)
+        app.buttons["importConfirm"].tap()
         app.buttons["save"].tap()
         XCTAssertTrue(app.buttons["save"].waitForNonExistence(timeout: 5))
-        app.buttons["cancel"].tap()
     }
 
     private func tour(_ prefix: String) {
@@ -198,29 +196,29 @@ final class ScreenshotTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'GitHub'")).firstMatch.tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 5))
         capture(prefix + "item")
-        app.buttons["edit"].tap()
+        app.buttons["edit"].tapWhenStill()
         XCTAssertTrue(app.buttons["save"].waitForExistence(timeout: 5))
         capture(prefix + "editor")
-        app.buttons["cancel"].tap()
+        app.goBack()
         for (index, name) in [(1, "codes"), (2, "generator"), (3, "health"), (4, "settings")] {
             app.openTab(index)
             capture(prefix + name)
         }
-        reveal(app.buttons["wipe"])
+        app.openSettings("about")
         capture(prefix + "settings-about")
         app.buttons["licenses"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Stade Core'")).firstMatch.waitForExistence(timeout: 10))
         capture(prefix + "licences")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.goBack()
     }
 
     private func add(_ kind: String, _ fill: () -> Void) {
         XCTAssertTrue(app.buttons["addItem"].waitForExistence(timeout: 10))
-        app.buttons["addItem"].tap()
-        app.buttons[kind].tap()
+        app.create(kind)
         fill()
         app.buttons["save"].tap()
         XCTAssertTrue(app.buttons["save"].waitForNonExistence(timeout: 10))
+        app.showList()
     }
 
     private func launch(_ language: String, theme: String = "light", extra: [String] = []) {

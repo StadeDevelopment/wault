@@ -102,4 +102,51 @@ struct KotlinPeerTests {
         #expect(await node.session.snapshot().folders.isEmpty)
         try Data("1".utf8).write(to: file(directory, "swift-done"))
     }
+
+    @Test(arguments: [true, false])
+    func crossesDialsWithAKotlinDevice(isLower: Bool) async throws {
+        let directory = isLower ? "crossing-lower" : "crossing-higher"
+        let shown = try #require(PairingOffer(code: try await read(directory, "offer")))
+        let clock = TestClock(1_766_700_000_000)
+        var node = try await Node("Swift", clock: clock)
+        while try await (node.session.deviceId() < shown.deviceId) != isLower { node = try await Node("Swift", clock: clock) }
+        let session = node.session
+        let rounds = CrossingRounds()
+        let listener = try #require(await LanListener.start(from: 17931) { link in
+            guard let crossing = await rounds.current else { return }
+            let incoming = HeldIncoming(link, crossing)
+            guard let first = try? await incoming.receive() else { return }
+            await rounds.finish(await session.synchronize(incoming, first: first, addresses: []))
+        })
+        defer { listener.stop() }
+
+        let own = LanAddress(host: "127.0.0.1", port: listener.port)
+        let peer = try #require(shown.lanAddress.flatMap(LanAddress.init))
+        let link = try #require(await LanLink.connect(peer))
+        try await link.send(PairingWire.hello)
+        let offer = try await session.pairingOffer(vaultId: shown.vaultId, address: own.text)
+        let codeFile = file(directory, "code")
+        let outcome = await session.joinPairing(link, host: shown, offer: offer) { code in
+            (try? Data(code.utf8).write(to: codeFile, options: .atomic)) != nil
+        }
+        await link.close()
+        #expect(outcome == .paired(label: "Kotlin"))
+        _ = try await read(directory, "paired")
+
+        for round in 1...3 {
+            clock.advance(100_000)
+            _ = try await node.add("Swift \(round)")
+            let crossing = Crossing()
+            await rounds.begin(crossing)
+            try Data("1".utf8).write(to: file(directory, "go-\(round)"), options: .atomic)
+            let dialled = CrossingLink(try #require(await LanLink.connect(peer)), .first, crossing)
+            let completed = await session.synchronize(dialled, peer: shown.deviceId, addresses: [own])
+            await dialled.close()
+            let served = await rounds.outcome()
+            #expect(completed || served)
+            _ = try await read(directory, "done-\(round)")
+            #expect(await node.titles() == ((1...round).map { "Kotlin \($0)" } + (1...round).map { "Swift \($0)" }))
+        }
+        try Data("1".utf8).write(to: file(directory, "swift-done"))
+    }
 }

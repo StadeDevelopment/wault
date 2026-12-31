@@ -4,87 +4,109 @@ import StadeUI
 import SwiftUI
 import WaultKit
 
-struct ScanSheet: View {
+struct CodeScanner: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.stadePalette) private var palette
     @Environment(\.openURL) private var openURL
     @State private var access = CameraAccess.current
+    let instruction: TextKey
+    let onCode: @MainActor (String) -> Void
+
+    static var isSupported: Bool { CameraAccess.current != .missing }
+
+    var body: some View {
+        content
+            .typography(.bodyMedium)
+            .foregroundStyle(palette.onSurfaceVariant.color)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(palette.surfaceContainer.color)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .task {
+                guard access == .undecided else { return }
+                access = await AVCaptureDevice.requestAccess(for: .video) ? .allowed : .denied
+            }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch access {
+        case .allowed: CameraScanner(onCode: onCode).accessibilityLabel(model.strings(instruction))
+        case .undecided: ProgressView().accessibilityLabel(model.strings(.loading))
+        case .denied:
+            VStack(spacing: 8) {
+                Text(model.strings(.scanCameraDenied))
+                Button(model.strings(.scanOpenSettings)) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(.action(.text))
+            }
+            .padding(16)
+        case .missing: Text(model.strings(.scanNoCamera)).padding(16).accessibilityIdentifier("scanNoCamera")
+        }
+    }
+}
+
+struct QrImageButton: View {
+    @Environment(AppModel.self) private var model
     @State private var selection: PhotosPickerItem?
+    let onCodes: @MainActor ([String]) -> Void
+
+    var body: some View {
+        let title = model.strings(.authenticatorPickImage)
+        PhotosPicker(selection: $selection, matching: .images) { Text(title) }
+            .buttonStyle(.action(.text))
+            .accessibilityIdentifier("scanImage")
+            .onChange(of: selection) { _, item in
+                guard let item else { return }
+                selection = nil
+                Task {
+                    let data = try? await item.loadTransferable(type: Data.self)
+                    onCodes(await Task.detached { data.map(QrImage.payloads) ?? [] }.value)
+                }
+            }
+    }
+}
+
+struct ScanDialog: View {
+    @Environment(AppModel.self) private var model
+    @State private var scans = CodeScanner.isSupported
     @State private var pasted = ""
     @State private var error: TextKey?
-    let title: TextKey
-    let instruction: TextKey
+    @Binding var isPresented: Bool
     let placeholder: TextKey
     let unrecognised: TextKey
     let accept: ([String]) -> Bool
 
     var body: some View {
-        NavigationStack {
-            Screen {
-                VStack(alignment: .leading, spacing: 12) {
-                    camera
-                    if let error { ErrorText(text: model.strings(error)) }
-                    let choose = model.strings(.scanChooseImage)
-                    PhotosPicker(selection: $selection, matching: .images) { Label(choose, systemImage: "photo") }
-                    .buttonStyle(StadeFilledButtonStyle(.tonal))
-                    .accessibilityIdentifier("scanImage")
-                    FieldText(title: model.strings(placeholder), text: $pasted, identifier: "scanText", keyboard: .URL, multiline: true)
-                    Button(model.strings(.confirm)) { submit([pasted], failure: unrecognised) }
-                        .buttonStyle(StadeFilledButtonStyle())
-                        .disabled(pasted.isBlank)
-                        .accessibilityIdentifier("scanConfirm")
+        AlertCard(title: model.strings(.scanQr)) {
+            VStack(alignment: .leading, spacing: 8) {
+                if scans {
+                    Text(model.strings(.scanInstruction)).typography(.bodySmall)
+                    CodeScanner(instruction: .scanInstruction) { submit([$0]) }.frame(height: 220)
+                } else {
+                    if !CodeScanner.isSupported { Text(model.strings(.scanNoCamera)).accessibilityIdentifier("scanNoCamera") }
+                    OutlinedField(title: model.strings(placeholder), text: $pasted, identifier: "scanText", keyboard: .URL)
                 }
-                .padding(.top, 12)
-            }
-            .navigationTitle(model.strings(title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(model.strings(.cancel)) { dismiss() }.accessibilityIdentifier("scanCancel")
+                HStack(spacing: 0) {
+                    if scans {
+                        Button(model.strings(.authenticatorPaste)) { scans = false }.accessibilityIdentifier("scanPaste")
+                    } else if CodeScanner.isSupported {
+                        Button(model.strings(.scanQr)) { scans = true }
+                    }
+                    QrImageButton { codes in if codes.isEmpty { error = .scanImageNoCode } else { submit(codes) } }
                 }
+                .buttonStyle(.action(.text))
+                if let error { ErrorText(text: model.strings(error)) }
             }
-        }
-        .task {
-            guard access == .undecided else { return }
-            access = await AVCaptureDevice.requestAccess(for: .video) ? .allowed : .denied
-        }
-        .onChange(of: selection) { _, item in
-            guard let item else { return }
-            selection = nil
-            Task { await read(item) }
+        } actions: {
+            Button(model.strings(.cancel)) { isPresented = false }.accessibilityIdentifier("scanCancel")
+            Button(model.strings(.confirm)) { submit([pasted]) }.disabled(pasted.isBlank).accessibilityIdentifier("scanConfirm")
         }
         .onChange(of: pasted) { error = nil }
     }
 
-    @ViewBuilder private var camera: some View {
-        switch access {
-        case .allowed:
-            Text(model.strings(instruction)).foregroundStyle(.secondary)
-            CameraScanner { submit([$0], failure: unrecognised) }
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: StadeRadius.large, style: .continuous))
-                .accessibilityLabel(model.strings(instruction))
-        case .undecided:
-            ProgressView().frame(maxWidth: .infinity, minHeight: 120).accessibilityLabel(model.strings(.loading))
-        case .denied:
-            Text(model.strings(.scanCameraDenied)).foregroundStyle(.secondary)
-            Button(model.strings(.scanOpenSettings)) {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-            }
-            .frame(minHeight: 44)
-        case .missing:
-            Text(model.strings(.scanNoCamera)).foregroundStyle(.secondary).accessibilityIdentifier("scanNoCamera")
-        }
-    }
-
-    private func read(_ item: PhotosPickerItem) async {
-        let data = try? await item.loadTransferable(type: Data.self)
-        let codes = await Task.detached { data.map(QrImage.payloads) ?? [] }.value
-        if codes.isEmpty { error = .scanImageNoCode } else { submit(codes, failure: unrecognised) }
-    }
-
-    private func submit(_ codes: [String], failure: TextKey) {
-        if accept(codes) { dismiss() } else { error = failure }
+    private func submit(_ codes: [String]) {
+        if accept(codes) { isPresented = false } else { error = unrecognised }
     }
 }
 

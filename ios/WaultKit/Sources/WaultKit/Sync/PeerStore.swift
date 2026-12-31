@@ -6,6 +6,7 @@ public struct PairedDevice: Identifiable, Equatable, Sendable {
     public let label: String
     public let platform: String
     public let address: String?
+    let onion: String?
     public let lastSyncedAt: Int64
     public let revoked: Bool
 }
@@ -40,7 +41,7 @@ final class PeerStore {
     func pairedDevices() throws -> [PairedDevice] {
         try database.devices().sorted { $0.pairedAt < $1.pairedAt }.map { row in
             PairedDevice(
-                id: row.id, label: row.label, platform: row.platform, address: row.lanAddress,
+                id: row.id, label: row.label, platform: row.platform, address: row.lanAddress, onion: row.onionAddress,
                 lastSyncedAt: row.lastSyncedAt, revoked: row.revoked
             )
         }

@@ -34,6 +34,10 @@ struct SyncCursor: Equatable {
     var pushed: Int64
 }
 
+enum TransportKind: String {
+    case lan = "LAN"
+}
+
 final class WaultDatabase {
     enum RecordTable: String {
         case item = "Item"
@@ -105,6 +109,21 @@ final class WaultDatabase {
 
     func removeValue(_ key: String) throws {
         try connection.execute("DELETE FROM KeyValue WHERE key = ?", [.text(key)])
+    }
+
+    func isTransportEnabled(_ transport: TransportKind) throws -> Bool {
+        try connection.query("SELECT enabled FROM TransportConfig WHERE name = ?", [.text(transport.rawValue)]) { $0.integer(0) != 0 }
+            .first ?? true
+    }
+
+    func setTransport(_ transport: TransportKind, enabled: Bool) throws {
+        let settings = try connection.query(
+            "SELECT settings FROM TransportConfig WHERE name = ?", [.text(transport.rawValue)]
+        ) { $0.blob(0) }.first ?? Data()
+        try connection.execute(
+            "INSERT OR REPLACE INTO TransportConfig(name, enabled, settings) VALUES (?, ?, ?)",
+            [.text(transport.rawValue), .integer(enabled ? 1 : 0), .blob(settings)]
+        )
     }
 
     func record(_ id: String, in table: RecordTable) throws -> RecordRow? {

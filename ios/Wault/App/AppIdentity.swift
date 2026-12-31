@@ -5,6 +5,8 @@ import StadeStorage
 enum AppIdentity {
     static let biometricAccount = "master-password"
 
+    static var version: String { value("CFBundleShortVersionString") ?? "" }
+
     static var keychain: KeychainNamespace {
         guard let product = value("WaultProduct"), let group = value("WaultKeychainGroup"),
               let namespace = try? KeychainNamespace(product: product, accessGroup: group)
@@ -24,6 +26,11 @@ enum VaultLocation {
         AppIdentity.value("WaultAppGroup")
             .flatMap(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:))?
             .appendingPathComponent(folder, isDirectory: true)
+    }
+
+    static var tor: URL? {
+        try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("Tor", isDirectory: true)
     }
 
     static func resolve() throws -> URL {

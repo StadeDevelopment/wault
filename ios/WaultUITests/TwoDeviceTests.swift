@@ -33,22 +33,20 @@ final class TwoDeviceTests: XCTestCase {
         app.openTab(0)
         XCTAssertTrue(row("From joiner").waitForExistence(timeout: 60))
         openDevices()
-        app.buttons["device"].firstMatch.tap()
         XCTAssertTrue(app.buttons["revokeDevice"].waitForExistence(timeout: 10))
         app.buttons["revokeDevice"].tap()
-        app.alerts.buttons["Revoke"].tap()
+        app.confirmDialog()
         XCTAssertTrue(app.buttons["revokeDevice"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(deviceRow("Access revoked").waitForExistence(timeout: 10))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.openTab(0)
+        app.showList()
         addNote("While away")
         try put("revoked")
         try waitForPeer("refused")
         openPairing()
         try offerAndVerify("second", opens: false)
+        openDevices()
         XCTAssertFalse(deviceRow("Access revoked").exists)
         try waitForPeer("caught-up")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
         try put("finished-host")
         try waitForPeer("finished-joiner")
     }
@@ -67,8 +65,7 @@ final class TwoDeviceTests: XCTestCase {
         try waitForPeer("revoked")
         app.buttons["syncNow"].tap()
         Thread.sleep(forTimeInterval: 12)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.openTab(0)
+        app.showList()
         XCTAssertTrue(row("From host").exists)
         XCTAssertFalse(row("While away").exists)
         try put("refused")
@@ -89,18 +86,18 @@ final class TwoDeviceTests: XCTestCase {
         XCTAssertTrue(element("pairCode").waitForExistence(timeout: 120))
         type(try waitForPeer("\(step)-code"), into: element("pairCode"))
         app.buttons["pairVerify"].tap()
-        XCTAssertTrue(text("Paired").waitForExistence(timeout: 60))
-        app.buttons["cancel"].tap()
-        XCTAssertTrue(app.buttons["pairShow"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["addItem"].waitForExistence(timeout: 60))
     }
 
     private func openPairing() {
         openDevices()
-        app.buttons["pairShow"].tap()
+        app.buttons["pairDevice"].tap()
     }
 
     private func scanAndApprove(_ step: String) throws {
         let offer = try waitForPeer("\(step)-offer")
+        app.buttons["pairDevice"].tap()
+        XCTAssertTrue(app.buttons["pairScan"].waitForExistence(timeout: 30))
         app.buttons["pairScan"].tap()
         type(offer, into: element("scanText"))
         app.buttons["scanConfirm"].tap()
@@ -108,8 +105,8 @@ final class TwoDeviceTests: XCTestCase {
         XCTAssertTrue(code.waitForExistence(timeout: 60))
         try put("\(step)-code", code.label.replacingOccurrences(of: " ", with: ""))
         app.buttons["pairApprove"].tap()
-        XCTAssertTrue(text("Paired").waitForExistence(timeout: 90))
-        app.buttons["cancel"].tap()
+        XCTAssertTrue(app.buttons["addItem"].waitForExistence(timeout: 90))
+        openDevices()
         XCTAssertTrue(app.buttons["syncNow"].waitForExistence(timeout: 10))
     }
 
@@ -118,9 +115,8 @@ final class TwoDeviceTests: XCTestCase {
             if app.buttons["syncNow"].exists {
                 app.buttons["syncNow"].tap()
                 Thread.sleep(forTimeInterval: 3)
-                app.navigationBars.buttons.element(boundBy: 0).tap()
             }
-            app.openTab(0)
+            app.showList()
             if row(title).waitForExistence(timeout: 5) { return }
             openDevices()
         }
@@ -187,23 +183,19 @@ final class TwoDeviceTests: XCTestCase {
     private func save() {
         app.buttons["save"].tap()
         XCTAssertTrue(app.buttons["save"].waitForNonExistence(timeout: 20))
+        app.showList()
     }
 
     private func openDevices() {
-        app.openTab(4)
-        if !app.buttons["pairShow"].exists {
-            reveal(app.buttons["devices"])
-            app.buttons["devices"].tap()
-        }
-        XCTAssertTrue(app.buttons["pairShow"].waitForExistence(timeout: 10))
+        app.openSettings("sync")
+        app.buttons["devices"].tap()
+        XCTAssertTrue(app.buttons["pairDevice"].waitForExistence(timeout: 10))
     }
 
     private func wipe() {
-        app.openTab(4)
-        if app.buttons["pairShow"].exists { app.navigationBars.buttons.element(boundBy: 0).tap() }
-        reveal(app.buttons["wipe"])
+        app.openSettings("data")
         app.buttons["wipe"].tap()
-        app.alerts.buttons["Destroy the vault"].tap()
+        app.confirmDialog()
         XCTAssertTrue(app.buttons["createVault"].waitForExistence(timeout: 15))
     }
 

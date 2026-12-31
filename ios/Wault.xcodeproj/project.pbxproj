@@ -474,7 +474,7 @@
 		};
 		5741554C540000000000005B = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = "../../apple-shared";
+			relativePath = "../../apple-shared-tor";
 		};
 		5741554C5400000000000064 = {
 			isa = XCSwiftPackageProductDependency;
@@ -533,6 +533,13 @@
 				App/AppIdentity.swift,
 				App/BiometricNames.swift,
 				App/WaultMark.swift,
+				Design/Buttons.swift,
+				Design/Fields.swift,
+				Design/Headers.swift,
+				Design/Icons.swift,
+				Design/Rows.swift,
+				Design/Tones.swift,
+				Resources/Assets.xcassets,
 				Screens/Shared.swift,
 			);
 			target = 5741554C5400000000000200;

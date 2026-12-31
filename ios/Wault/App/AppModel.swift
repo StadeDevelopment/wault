@@ -4,6 +4,7 @@ import StadeCrypto
 import StadeSecurity
 import StadeStorage
 import StadeUI
+import SwiftUI
 import UIKit
 import WaultKit
 
@@ -57,6 +58,20 @@ final class AppModel {
     var showsFailure = false
     var promptsPasswordReset = false
     var showsDuressRemoval = false
+    var wipeFailure: TextKey?
+    var finishedSplash = false
+    var playedBarIntro = false
+    private(set) var tab = HomeTab.vault
+    private(set) var movesForward = true
+    var path: [Route] = [] {
+        didSet {
+            guard oldValue.contains(.pair(joining: true)), !path.contains(.pair(joining: true)) else { return }
+            finishJoining()
+        }
+    }
+    var filter: VaultFilter?
+    var holdsEdits = false
+    var pendingLeave: (() -> Void)?
 
     var language: StadeLanguage {
         didSet {
@@ -92,7 +107,7 @@ final class AppModel {
         strings = WaultResources.localizer(preferences.language)
         appLock = AppLock(timeout: .immediately, clock: clock)
         shield = PrivacyShield { StadePrivacyCover(mark: WaultMark.shape) }
-        self.deviceLink = deviceLink ?? DeviceLink()
+        self.deviceLink = deviceLink ?? DeviceLink(torDirectory: VaultLocation.tor)
         self.deviceLink.onChange = { [weak self] in await self?.refresh() }
     }
 
@@ -131,7 +146,49 @@ final class AppModel {
         }
     }
 
-    func create(_ password: String) async {
+    func select(_ next: HomeTab) {
+        leave { [self] in
+            guard next != tab else {
+                filter = nil
+                path = []
+                return
+            }
+            movesForward = next.rawValue > tab.rawValue
+            Task {
+                withAnimation(.timingCurve(0.05, 0.7, 0.1, 1, duration: 0.3)) {
+                    tab = next
+                    path = []
+                }
+            }
+        }
+    }
+
+    func open(_ route: Route) {
+        leave { [self] in path = [route] }
+    }
+
+    func push(_ route: Route) { path.append(route) }
+
+    func back() {
+        leave { [self] in _ = path.popLast() }
+    }
+
+    func showVault() {
+        path = []
+        filter = nil
+        if tab != .vault { select(.vault) }
+    }
+
+    func finishEditing(_ id: String) {
+        holdsEdits = false
+        if case .item(id)? = path.dropLast().last { path.removeLast() } else { path = [.item(id)] }
+    }
+
+    private func leave(_ action: @escaping () -> Void) {
+        if holdsEdits { pendingLeave = action } else { action() }
+    }
+
+    func create(_ password: String, joining: Bool = false) async {
         guard let session, stage == .onboarding, let ticket = appLock.beginUnlock() else { return }
         busy = true
         defer { busy = false }
@@ -143,8 +200,15 @@ final class AppModel {
                 return
             }
             await refresh()
-            stage = .recoveryKey(outcome.recoveryKey)
             watchForIdle()
+            guard !joining else {
+                await deviceLink.start(session)
+                guard appLock.phase == .unlocked else { return }
+                path = [.pair(joining: true)]
+                stage = .unlocked
+                return
+            }
+            stage = .recoveryKey(outcome.recoveryKey)
         } catch {
             _ = appLock.finishUnlock(ticket, succeeded: false)
             showsFailure = true
@@ -153,8 +217,34 @@ final class AppModel {
 
     func finishRecoveryKey() {
         guard case .recoveryKey = stage else { return }
+        recoveryKeyShown()
         stage = .unlocked
         startSync()
+    }
+
+    func recoveryKeyShown() {
+        guard let session, case .recoveryKey = stage else { return }
+        Task { try? await session.recoveryKeyShown() }
+    }
+
+    private func finishJoining() {
+        guard let session, stage == .unlocked, appLock.phase == .unlocked else { return }
+        stage = .loading
+        Task {
+            let recoveryKey: String?
+            do {
+                recoveryKey = try await session.pendingRecoveryKey()
+            } catch {
+                appLock.lock()
+                recoveryKey = nil
+            }
+            guard appLock.phase == .unlocked else {
+                lock(suggestingBiometrics: false)
+                await showLockScreen(suggestingBiometrics: false)
+                return
+            }
+            stage = recoveryKey.map(Stage.recoveryKey) ?? .unlocked
+        }
     }
 
     func unlock(_ password: String) async {
@@ -266,16 +356,33 @@ final class AppModel {
         return outcome
     }
 
+    func setSyncsDevices(_ enabled: Bool) async {
+        await perform { try await $0.setSyncsDevices(enabled) }
+        await deviceLink.applySettings()
+    }
+
+    func setUsesLocalNetwork(_ enabled: Bool) async {
+        await perform { try await $0.setUsesLocalNetwork(enabled) }
+        await deviceLink.applySettings()
+    }
+
     func lockNow() {
         lock(suggestingBiometrics: false)
     }
 
     func enterBackground() {
-        if appLock.enterBackground() == .lock { lock(suggestingBiometrics: true) }
+        guard appLock.enterBackground() != .lock else { return lock(suggestingBiometrics: true) }
+        deviceLink.suspend()
+        let task = UIApplication.shared.beginBackgroundTask()
+        Task {
+            await deviceLink.settled()
+            UIApplication.shared.endBackgroundTask(task)
+        }
     }
 
     func enterForeground() {
-        if appLock.enterForeground() == .lock { lock(suggestingBiometrics: true) }
+        guard appLock.enterForeground() != .lock else { return lock(suggestingBiometrics: true) }
+        deviceLink.resume()
     }
 
     func recordActivity() {
@@ -305,8 +412,10 @@ final class AppModel {
         _ = biometrics.clear()
         let report = await session.wipe()
         lock(suggestingBiometrics: false)
+        let removedNetworkState = await deviceLink.eraseNetworkState()
         await open()
-        return report.succeeded
+        if !report.succeeded || !removedNetworkState { wipeFailure = report.keyMaterial.inaccessible ? .settingsWipeResidueFailed : .settingsWipeKeyFailed }
+        return report.succeeded && removedNetworkState
     }
 
     private func startSync() {
@@ -352,9 +461,17 @@ final class AppModel {
                 return
             }
             lockoutUntil = nil
+            let recoveryKey: String?
+            do {
+                recoveryKey = try await session.pendingRecoveryKey()
+            } catch {
+                lock(suggestingBiometrics: false)
+                unlockMessage = .failed
+                return
+            }
             await refresh()
             guard appLock.phase == .unlocked else { return }
-            stage = .unlocked
+            stage = recoveryKey.map(Stage.recoveryKey) ?? .unlocked
             promptsPasswordReset = settings.needsNewMasterPassword
             showsDuressRemoval = await session.takeDuressRemovalNotice()
             watchForIdle()
@@ -387,10 +504,17 @@ final class AppModel {
         showsFailure = false
         promptsPasswordReset = false
         showsDuressRemoval = false
+        tab = .vault
+        path = []
+        filter = nil
+        holdsEdits = false
+        pendingLeave = nil
+        playedBarIntro = false
         guard let session else { return }
         let task = UIApplication.shared.beginBackgroundTask()
         Task {
             await session.lock()
+            await deviceLink.settled()
             UIApplication.shared.endBackgroundTask(task)
         }
         switch stage {

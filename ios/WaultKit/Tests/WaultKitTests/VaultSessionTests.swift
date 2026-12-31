@@ -172,6 +172,109 @@ struct VaultSessionTests {
         #expect(settings == VaultSettings(autoLockSeconds: 300, clearsClipboard: false, biometricUnlock: true))
     }
 
+    private func opens(_ directory: URL, _ recoveryKey: String) async throws -> Bool {
+        let reader = try session(directory)
+        let outcome = try await reader.unlockWithRecoveryKey(recoveryKey)
+        try await reader.close()
+        return outcome == .success
+    }
+
+    @Test func anUnseenRecoveryKeyIsReplacedByOneThatOpensTheVault() async throws {
+        let directory = try temporaryDirectory()
+        let session = try session(directory)
+        let dropped = try await session.create(password).recoveryKey
+        let key = try #require(try await session.pendingRecoveryKey())
+        #expect(key != dropped)
+        #expect(try await opens(directory, key))
+        #expect(try await !opens(directory, dropped))
+        try await session.recoveryKeyShown()
+        #expect(try await session.pendingRecoveryKey() == nil)
+        #expect(try await opens(directory, key))
+        await session.lock()
+        #expect(try await session.unlock(password) == .success)
+        #expect(try await session.pendingRecoveryKey() == nil)
+    }
+
+    @Test func anInterruptedSetupOffersTheRecoveryKeyAtTheNextUnlock() async throws {
+        let directory = try temporaryDirectory()
+        let first = try session(directory)
+        _ = try await first.create(password)
+        try await first.setDuressPassword(password + " duress")
+        try await first.setAutoLockSeconds(300)
+        try await first.close()
+        let second = try session(directory)
+        await #expect(throws: VaultFailure.locked) { try await second.pendingRecoveryKey() }
+        #expect(try await second.unlock(password) == .success)
+        let unseen = try #require(try await second.pendingRecoveryKey())
+        try await second.close()
+        let third = try session(directory)
+        #expect(try await third.unlock(password) == .success)
+        let key = try #require(try await third.pendingRecoveryKey())
+        #expect(try await !opens(directory, unseen))
+        #expect(try await opens(directory, key))
+        #expect(try await third.changeMasterPassword(current: password, new: password + " changed"))
+        #expect(try await opens(directory, key))
+        #expect(await third.settings.hasDuressPassword)
+        #expect(await third.settings.autoLockSeconds == 300)
+        for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+            let contents = try Data(contentsOf: file)
+            for secret in [unseen, key] {
+                #expect(contents.range(of: Data(secret.utf8)) == nil, "\(file.lastPathComponent)")
+                #expect(contents.range(of: Data(secret.filter { $0 != "-" }.utf8)) == nil, "\(file.lastPathComponent)")
+            }
+        }
+    }
+
+    @Test func openingWithTheRecoveryKeyProvesThatItIsKnown() async throws {
+        let directory = try temporaryDirectory()
+        let session = try session(directory)
+        let key = try await session.create(password).recoveryKey
+        await session.lock()
+        #expect(try await session.unlockWithRecoveryKey(key) == .success)
+        #expect(try await session.pendingRecoveryKey() == nil)
+        #expect(try await session.resetMasterPassword(password + " reset") == .changed)
+        #expect(try await session.pendingRecoveryKey() == nil)
+        #expect(try await opens(directory, key))
+    }
+
+    @Test func syncSwitchesDefaultToOnAndPersist() async throws {
+        let directory = try temporaryDirectory()
+        let session = try session(directory)
+        await #expect(throws: VaultFailure.locked) { try await session.setSyncsDevices(false) }
+        await #expect(throws: VaultFailure.locked) { try await session.setUsesLocalNetwork(false) }
+        _ = try await session.create(password)
+        #expect(await session.settings.syncsDevices)
+        #expect(await session.settings.usesLocalNetwork)
+        try await session.setSyncsDevices(false)
+        try await session.setUsesLocalNetwork(false)
+        try await session.close()
+        let reopened = try self.session(directory)
+        #expect(try await reopened.unlock(password) == .success)
+        #expect(await !reopened.settings.syncsDevices)
+        #expect(await !reopened.settings.usesLocalNetwork)
+        try await reopened.setSyncsDevices(true)
+        #expect(await reopened.settings.syncsDevices)
+        #expect(await !reopened.settings.usesLocalNetwork)
+    }
+
+    @Test func movingAnItemChangesOnlyItsFolder() async throws {
+        let session = try session(try temporaryDirectory())
+        _ = try await session.create(password)
+        let folder = try #require(try await session.apply(.create(name: "Work", icon: "work")))
+        let item = try await session.createItem(login("a", "b"), favorite: true)
+        try await session.moveItem(item.id, toFolder: folder.id)
+        var moved = try #require(await session.snapshot().items.first)
+        #expect(moved.folderId == folder.id)
+        #expect(moved.content == item.content)
+        #expect(moved.favorite)
+        #expect(moved.revision == item.revision + 1)
+        try await session.moveItem(item.id, toFolder: nil)
+        moved = try #require(await session.snapshot().items.first)
+        #expect(moved.folderId == nil)
+        await session.lock()
+        await #expect(throws: VaultFailure.locked) { try await session.moveItem(item.id, toFolder: folder.id) }
+    }
+
     @Test func recordsWithoutAKeyFileAreReportedNotReplaced() async throws {
         let directory = try temporaryDirectory()
         let session = try session(directory)

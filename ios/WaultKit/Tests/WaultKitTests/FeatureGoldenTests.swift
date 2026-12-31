@@ -286,7 +286,7 @@ struct ResourceTests {
 
     @Test func licencesAreComplete() throws {
         let catalog = try WaultResources.licenses()
-        #expect(catalog.components.count == 97)
+        #expect(catalog.components.count == 100)
         for component in catalog.components {
             for digest in component.texts { #expect(try !catalog.text(digest).isEmpty) }
         }

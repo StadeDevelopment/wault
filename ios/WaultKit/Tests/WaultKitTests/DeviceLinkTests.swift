@@ -16,6 +16,12 @@ struct DeviceLinkTests {
         return link.stage
     }
 
+    private func sync(_ link: DeviceLink, _ peer: String) async {
+        for _ in 0..<500 where link.phases[peer] == .syncing { try? await Task.sleep(for: .milliseconds(10)) }
+        await link.syncNow()
+        for _ in 0..<500 where link.phases[peer] == .syncing { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
     @Test func twoPeersPairAndSyncOverSockets() async throws {
         let host = try await Node("Host"), joiner = try await Node("Joiner")
         let item = LoginContent(title: "Large", username: "u", password: "p", notes: String(repeating: "ş", count: 200_000))
@@ -82,5 +88,43 @@ struct DeviceLinkTests {
         offline.hostPairing()
         #expect(try await wait(offline, for: { !$0.isRunning }) == .failed(.noNetwork))
         offline.stop()
+    }
+
+    @Test func switchesStopTheListenerAndTheDialler() async throws {
+        let host = try await Node("Host"), joiner = try await Node("Joiner")
+        let outcome = try await pair(host, joiner)
+        #expect(outcome.0 == .paired(label: "Joiner"))
+        let peer = try #require(try await joiner.session.pairedDevices().first)
+        try await joiner.session.setAddress(try #require(LanAddress("127.0.0.1:17961")), of: peer.id)
+        let hostLink = DeviceLink(firstPort: 17961, localAddresses: Self.loopback)
+        let joinLink = DeviceLink(firstPort: 17971, localAddresses: Self.loopback)
+        await hostLink.start(host.session)
+        await joinLink.start(joiner.session)
+        defer {
+            hostLink.stop()
+            joinLink.stop()
+        }
+        await sync(joinLink, peer.id)
+        #expect(joinLink.phases[peer.id] == .succeeded)
+
+        try await joiner.session.setUsesLocalNetwork(false)
+        await joinLink.applySettings()
+        await sync(joinLink, peer.id)
+        #expect(joinLink.phases[peer.id] == .noAddress)
+        joinLink.hostPairing()
+        #expect(try await wait(joinLink, for: { !$0.isRunning }) == .failed(.noNetwork))
+        try await joiner.session.setUsesLocalNetwork(true)
+        await joinLink.applySettings()
+        await sync(joinLink, peer.id)
+        #expect(joinLink.phases[peer.id] == .succeeded)
+
+        try await host.session.setSyncsDevices(false)
+        await hostLink.applySettings()
+        await sync(joinLink, peer.id)
+        #expect(joinLink.phases[peer.id] == .unreachable)
+        try await joiner.session.setSyncsDevices(false)
+        await joinLink.applySettings()
+        await sync(joinLink, peer.id)
+        #expect(joinLink.phases.isEmpty)
     }
 }

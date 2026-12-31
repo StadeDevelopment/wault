@@ -266,6 +266,22 @@ final class FileVault {
         return try verifies(derive(candidate, salt: salt, parameters: meta.kdf.parameters), meta.verifier, Self.verifierPlaintext)
     }
 
+    func issueRecoveryKey() throws -> String? {
+        guard let dataKey else { throw VaultFailure.locked }
+        guard let wrappingKey else { return nil }
+        guard var meta = readMeta() else { throw VaultFailure.unreadableMetadata }
+        var recoveryBytes = try crypto.randomBytes(Self.recoveryLength)
+        defer { recoveryBytes.erase() }
+        let salt = try crypto.randomBytes(Self.saltLength)
+        var recoveryKek = try crypto.hkdf(recoveryBytes, salt: salt, info: Self.recoveryInfo, length: Self.keyLength)
+        defer { recoveryKek.erase() }
+        meta.recovery = try dataKey.withData { try seal(recoveryKek, $0) }
+        meta.recoverySalt = salt.hexadecimal
+        meta.recoveryKekWrapped = try wrappingKey.withData { try seal($0, recoveryKek) }
+        try writeMeta(meta)
+        return Self.formatRecoveryKey(recoveryBytes)
+    }
+
     func withDataKey<Result>(_ body: (Data) throws -> Result) throws -> Result {
         guard let dataKey else { throw VaultFailure.locked }
         return try dataKey.withData(body)

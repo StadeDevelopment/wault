@@ -5,7 +5,7 @@ final class FeatureTests: XCTestCase {
     private let password = "synthetic master password"
     private let app = XCUIApplication()
     private static let measuredTexts: Set = [
-        "Excellent", "128 bits of entropy", "Generate again", "Copy", "Vault health", "0 items"
+        "Excellent", "128 bits of entropy", "Copy", "Vault health", "0 items"
     ]
     private var findings: [String] = []
 
@@ -39,22 +39,30 @@ final class FeatureTests: XCTestCase {
             }
             try audit("tab \(index)")
         }
-        reveal(app.buttons["devices"])
+        for section in ["appearance", "security", "autofill", "data", "language", "about"] {
+            app.openSettings(section)
+            try audit(section)
+        }
+        app.openSettings("sync")
+        XCTAssertTrue(app.buttons["devices"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Tor is used when'")).firstMatch.exists)
+        try audit("sync")
         app.buttons["devices"].tap()
-        XCTAssertTrue(app.buttons["pairShow"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Tor is not available'")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["pairDevice"].waitForExistence(timeout: 5))
         try audit("devices")
+        app.buttons["pairDevice"].tap()
+        let shown = element("pairingQr").waitForExistence(timeout: 20)
+        XCTAssertTrue(shown || app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'local network'")).firstMatch.exists)
+        guard shown else { return XCTFail("needs a local network") }
+        try audit("pairing")
         app.buttons["pairScan"].tap()
         type("https://example.com", into: element("scanText"))
         app.buttons["scanConfirm"].tap()
         XCTAssertTrue(app.staticTexts["error"].waitForExistence(timeout: 5))
-        app.buttons["scanCancel"].tap()
         app.buttons["pairShow"].tap()
-        let shown = element("pairingQr").waitForExistence(timeout: 20)
-        XCTAssertTrue(shown || app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'local network'")).firstMatch.exists)
-        app.buttons["cancel"].tap()
-        XCTAssertTrue(app.buttons["pairShow"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(element("pairingQr").waitForExistence(timeout: 20))
+        app.goBack()
+        XCTAssertTrue(app.buttons["pairDevice"].waitForExistence(timeout: 5))
         wipe()
         XCTAssertEqual(findings, [])
     }
@@ -76,22 +84,21 @@ final class FeatureTests: XCTestCase {
         startEmpty()
         _ = createVault()
         app.openTab(1)
-        app.buttons["Scan QR code"].firstMatch.tap()
+        app.buttons["importCodes"].tap()
         XCTAssertTrue(app.buttons["scanImage"].waitForExistence(timeout: 10))
         for newest in [true, false] where app.buttons["scanImage"].exists {
             app.buttons["scanImage"].tap()
             let photos = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' AND identifier != 'photo'"))
             XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 30))
             (newest ? photos.element(boundBy: photos.count - 1) : photos.firstMatch).tap()
+            if app.buttons["Add"].waitForExistence(timeout: 3) { app.buttons["Add"].tap() }
             _ = app.buttons["scanImage"].waitForNonExistence(timeout: 15)
         }
         XCTAssertFalse(app.buttons["scanImage"].exists)
         app.buttons["save"].tap()
         XCTAssertTrue(app.buttons["save"].waitForNonExistence(timeout: 10))
-        app.buttons["cancel"].tap()
         let code = element("totp")
         XCTAssertTrue(code.waitForExistence(timeout: 10))
-        app.openTab(4)
         wipe()
     }
 
@@ -103,8 +110,8 @@ final class FeatureTests: XCTestCase {
         _ = createVault()
         let largest = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
         for (tab, style, labels) in [
-            (2, UIFont.TextStyle.caption1, ["Excellent"]), (2, .body, ["Generate again", "Copy"]),
-            (3, .caption1, ["Vault health", "0 items"])
+            (2, UIFont.TextStyle.caption1, ["Excellent"]), (2, .subheadline, ["Copy"]),
+            (3, .title1, ["Vault health"]), (3, .footnote, ["0 items"])
         ] {
             app.openTab(tab)
             let line = UIFont.preferredFont(forTextStyle: style, compatibleWith: largest).lineHeight
@@ -114,13 +121,39 @@ final class FeatureTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(height, line - 1, label)
             }
         }
+        app.openTab(2)
+        XCTAssertEqual(app.buttons["generatorPassword"].frame.height, app.buttons["generatorPassphrase"].frame.height, accuracy: 1)
+        tabLabelsGrow()
+        fieldLabelsStayClear()
         app.openTab(4)
         wipe()
     }
 
+    private func tabLabelsGrow() {
+        let capped = UITraitCollection(preferredContentSizeCategory: .accessibilityLarge)
+        let line = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: capped).lineHeight
+        for tab in ["tab.vault", "tab.authenticator"] {
+            XCTAssertGreaterThanOrEqual(app.buttons[tab].frame.height, 40 + line - 1, tab)
+        }
+    }
+
+    private func fieldLabelsStayClear() {
+        app.openTab(0)
+        app.create("Card")
+        let field = app.textFields["title"]
+        type("Bank", into: field)
+        let largest = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+        let label = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: largest).lineHeight
+        let text = UIFont.preferredFont(forTextStyle: .callout, compatibleWith: largest).lineHeight
+        XCTAssertGreaterThanOrEqual(app.textFields["cardholder"].frame.minY - field.frame.maxY, label / 2)
+        XCTAssertGreaterThanOrEqual(field.frame.height, text + label + 16 - 1)
+        app.goBack()
+        app.confirmDialog()
+        XCTAssertTrue(app.buttons["addItem"].waitForExistence(timeout: 10))
+    }
+
     private func addCardWithCustomFields() {
-        app.buttons["addItem"].tap()
-        app.buttons["Card"].tap()
+        app.create("Card")
         type("Bank", into: app.textFields["title"])
         let add = app.buttons["addCustomField"]
         reveal(add)
@@ -128,20 +161,18 @@ final class FeatureTests: XCTestCase {
         reveal(app.textFields["customName"])
         type("Branch", into: app.textFields["customName"])
         type("Kadikoy", into: element("customValue"))
-        app.buttons["save"].tap()
-        XCTAssertTrue(row("Bank").waitForExistence(timeout: 10))
+        save(showing: "Bank")
     }
 
     private func cardKeepsEveryField() {
         row("Bank").tap()
         XCTAssertTrue(text("Kadikoy").waitForExistence(timeout: 5))
-        app.buttons["edit"].tap()
+        app.buttons["edit"].tapWhenStill()
         type(" two", into: app.textFields["title"])
-        reveal(app.buttons["customOptions"])
-        app.buttons["customOptions"].tap()
-        app.buttons["Hide the value"].tap()
+        reveal(app.switches["Hide the value"])
+        app.switches["Hide the value"].tap()
         app.buttons["save"].tap()
-        XCTAssertTrue(app.navigationBars["Bank two"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.title("Bank two").waitForExistence(timeout: 10))
         XCTAssertTrue(text("Branch").exists)
         XCTAssertFalse(text("Kadikoy").exists)
         showList()
@@ -153,15 +184,13 @@ final class FeatureTests: XCTestCase {
             ("addressLine1", "Test street 1"), ("addressLine2", "Flat 2"), ("city", "Testville"), ("postalCode", "00000"),
             ("country", "Nowhere"), ("nationalId", "N-0001"), ("passportNumber", "P-0001")
         ]
-        app.buttons["addItem"].tap()
-        app.buttons["Identity"].tap()
+        app.create("Identity")
         type("Person", into: app.textFields["title"])
         for (field, value) in values {
             reveal(app.textFields[field])
             type(value, into: app.textFields[field])
         }
-        app.buttons["save"].tap()
-        XCTAssertTrue(row("Person").waitForExistence(timeout: 10))
+        save(showing: "Person")
         row("Person").tap()
         for (field, value) in values {
             guard field != "nationalId", field != "passportNumber" else { continue }
@@ -173,7 +202,7 @@ final class FeatureTests: XCTestCase {
         reveal(show)
         show.tap()
         XCTAssertTrue(text("N-0001").waitForExistence(timeout: 5))
-        app.buttons["edit"].tap()
+        app.buttons["edit"].tapWhenStill()
         reveal(app.textFields["city"])
         type(" two", into: app.textFields["city"])
         app.buttons["save"].tap()
@@ -182,15 +211,13 @@ final class FeatureTests: XCTestCase {
     }
 
     private func keyKeepsEveryField() {
-        app.buttons["addItem"].tap()
-        app.buttons["SSH key"].tap()
+        app.create("SSH key")
         type("Server", into: app.textFields["title"])
         for (field, value) in [("privateKey", "synthetic private\nsecond line"), ("publicKey", "synthetic public"), ("fingerprint", "SHA256:synthetic")] {
             reveal(element(field))
             type(value, into: element(field))
         }
-        app.buttons["save"].tap()
-        XCTAssertTrue(row("Server").waitForExistence(timeout: 10))
+        save(showing: "Server")
         row("Server").tap()
         XCTAssertTrue(text("SHA256:synthetic").waitForExistence(timeout: 5))
         XCTAssertTrue(text("synthetic public").exists)
@@ -200,20 +227,22 @@ final class FeatureTests: XCTestCase {
         showList()
     }
 
+    private var history: XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Password history'")).firstMatch
+    }
+
     private func loginKeepsItsOldPassword() {
-        app.buttons["addItem"].tap()
-        app.buttons["Login"].tap()
+        app.create("Login")
         type("Site", into: app.textFields["title"])
         type("old-synthetic", into: secure("password"))
-        app.buttons["save"].tap()
-        XCTAssertTrue(row("Site").waitForExistence(timeout: 10))
+        save(showing: "Site")
         row("Site").tap()
         XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Password history"].exists)
-        app.buttons["edit"].tap()
+        XCTAssertFalse(history.exists)
+        app.buttons["edit"].tapWhenStill()
         type("-new", into: secure("password"))
         app.buttons["save"].tap()
-        XCTAssertTrue(app.staticTexts["Password history"].waitForExistence(timeout: 10))
+        XCTAssertTrue(history.waitForExistence(timeout: 10))
         let hidden = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'revealPassword.' AND identifier != 'revealPassword.Password'"))
         reveal(hidden.firstMatch)
         hidden.firstMatch.tap()
@@ -223,7 +252,7 @@ final class FeatureTests: XCTestCase {
     }
 
     private func masterPasswordChanges() {
-        app.openTab(4)
+        app.openSettings("security")
         app.buttons["changePassword"].tap()
         type("not the password", into: secure("currentPassword"))
         type(password + " two", into: secure("nextPassword"))
@@ -238,25 +267,25 @@ final class FeatureTests: XCTestCase {
         app.buttons["save"].tap()
         XCTAssertTrue(secure("nextPassword").waitForNonExistence(timeout: 20))
         app.openTab(0)
-        app.buttons["lockNow"].tap()
+        app.buttons["lockNow"].tapWhenStill()
         unlock(password)
         XCTAssertTrue(app.staticTexts["error"].waitForExistence(timeout: 20))
         unlock(password + " two")
         XCTAssertTrue(row("Site").waitForExistence(timeout: 20))
-        app.openTab(4)
     }
 
     private func scannerExplainsMissingCamera() {
         app.openTab(1)
-        app.buttons["Scan QR code"].firstMatch.tap()
+        app.buttons["addCode"].tap()
+        app.buttons["scanSecret"].tap()
         XCTAssertTrue(app.staticTexts["scanNoCamera"].waitForExistence(timeout: 5))
         app.buttons["scanCancel"].tap()
-        app.buttons["cancel"].tap()
+        app.goBack()
         app.openTab(0)
     }
 
     private func resetAfterRecovery(_ key: String) {
-        app.buttons["lockNow"].tap()
+        app.buttons["lockNow"].tapWhenStill()
         XCTAssertTrue(app.buttons["toggleRecovery"].waitForExistence(timeout: 10))
         app.buttons["toggleRecovery"].tap()
         type(key, into: element("recoveryKeyField"))
@@ -267,13 +296,13 @@ final class FeatureTests: XCTestCase {
         type(password + " two", into: secure("confirmNext"))
         app.buttons["save"].tap()
         XCTAssertTrue(secure("nextPassword").waitForNonExistence(timeout: 20))
-        app.buttons["lockNow"].tap()
+        app.buttons["lockNow"].tapWhenStill()
         unlock(password + " two")
         XCTAssertTrue(row("Bank two").waitForExistence(timeout: 20))
     }
 
     private func duressPasswordWipes() {
-        app.openTab(4)
+        app.openSettings("security")
         app.buttons["duressPassword"].tap()
         type(password + " two", into: secure("newDuress"))
         type(password + " two", into: secure("confirmDuress"))
@@ -286,7 +315,7 @@ final class FeatureTests: XCTestCase {
         app.buttons["save"].tap()
         XCTAssertTrue(secure("newDuress").waitForNonExistence(timeout: 20))
         app.openTab(0)
-        app.buttons["lockNow"].tap()
+        app.buttons["lockNow"].tapWhenStill()
         unlock("synthetic duress password")
         XCTAssertTrue(app.buttons["createVault"].waitForExistence(timeout: 20))
     }
@@ -302,10 +331,14 @@ final class FeatureTests: XCTestCase {
     }
 
     private func showList() {
-        if !app.buttons["addItem"].waitForExistence(timeout: 2) || !app.buttons["addItem"].isHittable {
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-        }
-        XCTAssertTrue(app.buttons["addItem"].waitForExistence(timeout: 10))
+        app.showList()
+    }
+
+    private func save(showing title: String) {
+        app.buttons["save"].tap()
+        XCTAssertTrue(app.title(title).waitForExistence(timeout: 10))
+        app.showList()
+        XCTAssertTrue(row(title).waitForExistence(timeout: 10))
     }
 
     private func startEmpty() {
@@ -325,9 +358,9 @@ final class FeatureTests: XCTestCase {
     }
 
     private func wipe() {
-        reveal(app.buttons["wipe"])
+        app.openSettings("data")
         app.buttons["wipe"].tap()
-        app.alerts.buttons["Destroy the vault"].tap()
+        app.confirmDialog()
         XCTAssertTrue(app.buttons["createVault"].waitForExistence(timeout: 15))
     }
 

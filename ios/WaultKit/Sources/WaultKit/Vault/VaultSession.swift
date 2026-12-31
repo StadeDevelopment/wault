@@ -16,6 +16,8 @@ public struct VaultSettings: Equatable, Sendable {
     public var biometricUnlock: Bool
     public var hasDuressPassword = false
     public var needsNewMasterPassword = false
+    public var syncsDevices = true
+    public var usesLocalNetwork = true
 
     public init(autoLockSeconds: Int = 0, clearsClipboard: Bool = true, biometricUnlock: Bool = false) {
         self.autoLockSeconds = autoLockSeconds
@@ -46,6 +48,8 @@ public enum FolderChange: Sendable {
 public actor VaultSession {
     public static let autoLockOptions = [0, 30, 60, 300, 900, 3600, -1]
     private static let biometricKey = "security.biometricEnabled"
+    private static let recoveryKeyPendingKey = "security.recoveryKeyPending"
+    private static let syncKey = "security.syncEnabled"
 
     let vault: FileVault
     let database: WaultDatabase
@@ -57,7 +61,7 @@ public actor VaultSession {
     let codec: ItemCodec
     let crypto: WaultCrypto
     let peers: PeerStore
-    var exchanging: Set<String> = []
+    var turns: [String: ExchangeTurn] = [:]
     private var closed = false
 
     public init(
@@ -117,6 +121,8 @@ public actor VaultSession {
         guard isUnlocked else { return settings }
         settings.hasDuressPassword = vault.hasDuressPassword
         settings.needsNewMasterPassword = vault.canResetMasterPassword
+        settings.syncsDevices = (try? database.value(Self.syncKey)).map { $0 == Data("1".utf8) } ?? true
+        settings.usesLocalNetwork = (try? database.isTransportEnabled(.lan)) ?? true
         return settings
     }
 
@@ -124,6 +130,7 @@ public actor VaultSession {
         guard !closed else { throw VaultFailure.closed }
         guard presence == .absent else { throw VaultFailure.alreadyInitialized }
         guard StrengthMeter.isAcceptableMasterPassword(masterPassword) else { throw VaultFailure.invalidPassword }
+        try database.setValue(Data("1".utf8), for: Self.recoveryKeyPendingKey)
         let outcome = try vault.setup(masterPassword)
         try load()
         return outcome
@@ -142,6 +149,19 @@ public actor VaultSession {
         let outcome = try vault.unlockWithRecoveryKey(recoveryKey)
         if outcome == .success { try load() }
         return outcome
+    }
+
+    public func pendingRecoveryKey() throws -> String? {
+        guard isUnlocked else { throw VaultFailure.locked }
+        guard try database.value(Self.recoveryKeyPendingKey) == Data("1".utf8) else { return nil }
+        if let recoveryKey = try vault.issueRecoveryKey() { return recoveryKey }
+        try recoveryKeyShown()
+        return nil
+    }
+
+    public func recoveryKeyShown() throws {
+        guard !closed else { throw VaultFailure.closed }
+        try database.setValue(Data("0".utf8), for: Self.recoveryKeyPendingKey)
     }
 
     public func verify(_ masterPassword: String) throws -> UnlockOutcome {
@@ -211,6 +231,11 @@ public actor VaultSession {
         try items.update(id) { $0.favorite = favorite }
     }
 
+    public func moveItem(_ id: String, toFolder folderId: String?) throws {
+        guard isUnlocked else { throw VaultFailure.locked }
+        try items.update(id) { $0.folderId = folderId }
+    }
+
     public func deleteItem(_ id: String) throws {
         try items.delete(id)
     }
@@ -265,6 +290,16 @@ public actor VaultSession {
     public func setBiometricUnlock(_ enabled: Bool) throws {
         guard !closed else { throw VaultFailure.closed }
         try database.setValue(Data((enabled ? "1" : "0").utf8), for: Self.biometricKey)
+    }
+
+    public func setSyncsDevices(_ enabled: Bool) throws {
+        guard isUnlocked else { throw VaultFailure.locked }
+        try database.setValue(Data((enabled ? "1" : "0").utf8), for: Self.syncKey)
+    }
+
+    public func setUsesLocalNetwork(_ enabled: Bool) throws {
+        guard isUnlocked else { throw VaultFailure.locked }
+        try database.setTransport(.lan, enabled: enabled)
     }
 
     public func rotateDataKey() throws -> Bool {

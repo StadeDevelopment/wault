@@ -22,7 +22,7 @@ final class HostAssistedTests: XCTestCase {
     }
 
     func testFaceUnlocksTheVault() throws {
-        app.openTab(4)
+        app.openSettings("security")
         let toggle = app.switches["biometrics"].firstMatch
         for _ in 0..<8 where !toggle.isHittable { app.swipeUp(velocity: .slow) }
         (toggle.switches.firstMatch.exists ? toggle.switches.firstMatch : toggle).tap()
@@ -36,7 +36,7 @@ final class HostAssistedTests: XCTestCase {
         XCTAssertTrue(app.secureTextFields["biometricPassword"].waitForNonExistence(timeout: 30))
         app.openTab(0)
 
-        app.buttons["lockNow"].tap()
+        app.buttons["lockNow"].tapWhenStill()
         XCTAssertTrue(app.buttons["biometricUnlock"].waitForExistence(timeout: 10))
         app.buttons["biometricUnlock"].tap()
         try ask("nomatch")
@@ -51,11 +51,10 @@ final class HostAssistedTests: XCTestCase {
     }
 
     func testPasswordsFromAFile() {
-        app.openTab(4)
+        app.openSettings("data")
         let importing = app.buttons["importPasswords"]
         for _ in 0..<8 where !importing.isHittable { app.swipeUp(velocity: .slow) }
         importing.tap()
-        app.buttons["importFile"].tap()
         let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'wault-sample'")).firstMatch
         if !file.waitForExistence(timeout: 15) {
             app.tabBars.buttons["Browse"].firstMatch.tap()
@@ -65,10 +64,10 @@ final class HostAssistedTests: XCTestCase {
         }
         XCTAssertTrue(file.waitForExistence(timeout: 15))
         file.tap()
-        XCTAssertTrue(app.staticTexts["Bitwarden"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Bitwarden' AND label CONTAINS '1 item'")).firstMatch.waitForExistence(timeout: 15))
         app.buttons["save"].tap()
-        XCTAssertTrue(app.staticTexts["1 item imported"].waitForExistence(timeout: 15))
-        app.buttons["cancel"].tap()
+        XCTAssertTrue(importing.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '1 item imported'")).firstMatch.waitForExistence(timeout: 15))
         app.openTab(0)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sample site'")).firstMatch.waitForExistence(timeout: 10))
     }

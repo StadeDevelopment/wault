@@ -3,287 +3,352 @@ import SwiftUI
 import WaultKit
 
 struct AuthenticatorScreen: View {
-    @Environment(AppModel.self) private var model
-    @State private var editor: EditorRequest?
-    @State private var importing = false
-    @State private var scanning = false
+    private struct Entry: Identifiable {
+        let id: String
+        let label: String
+        let secret: TotpSecret
+    }
 
-    private var codes: [(item: VaultItem, secret: TotpSecret)] {
+    @Environment(AppModel.self) private var model
+    @Environment(\.stadePalette) private var palette
+    @State private var imports = false
+
+    private var entries: [Entry] {
         model.snapshot.items.compactMap { item in
-            switch item.content {
-            case .authenticator(let content): (item, content.secret)
-            case .login(let login): login.totp.map { (item, $0) }
+            let secret: TotpSecret? = switch item.content {
+            case .authenticator(let content): content.secret
+            case .login(let login): login.totp
             default: nil
+            }
+            return secret.map { Entry(id: item.id, label: item.title.isBlankOr($0.issuer), secret: $0) }
+        }
+        .sorted { $0.label.lowercased() < $1.label.lowercased() }
+    }
+
+    var body: some View {
+        let entries = entries
+        VStack(spacing: 0) {
+            TitleRow(title: model.strings(.tabAuthenticator)) {
+                CircleIconButton(icon: .qrCodeScanner, label: model.strings(.authenticatorImport), identifier: "importCodes") { imports = true }
+                CircleIconButton(icon: .add, label: model.strings(.newAuthenticator), identifier: "addCode") {
+                    model.open(.edit(EditorRequest(type: .authenticator)))
+                }
+            }
+            .frame(maxWidth: 672)
+            if entries.isEmpty { empty } else {
+                Page {
+                    TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 1)) { timeline in
+                        RowGroup {
+                            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                                CodeRow(
+                                    label: entry.label, secret: entry.secret, date: timeline.date, position: .at(index, of: entries.count)
+                                ) { model.open(.item(entry.id)) }
+                            }
+                        }
+                    }
+                }
+                .clipped()
+            }
+        }
+        .dialog(isPresented: $imports) { CodeImportDialog(isPresented: $imports) }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 0) {
+            Text(model.strings(.authenticatorEmptyTitle)).typography(.titleMedium)
+            Text(model.strings(.authenticatorEmptyBody))
+                .typography(.bodyMedium)
+                .foregroundStyle(palette.onSurfaceVariant.color)
+                .padding(.top, 8)
+            Button(model.strings(.authenticatorImport)) { imports = true }.buttonStyle(.action()).padding(.top, 20)
+        }
+        .multilineTextAlignment(.center)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct CodeRow: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.stadePalette) private var palette
+    let label: String
+    let secret: TotpSecret
+    let date: Date
+    let position: GroupPosition
+    let open: () -> Void
+
+    var body: some View {
+        let code = Totp.generate(secret, nowMillis: Int64(date.timeIntervalSince1970 * 1000))
+        Button(action: open) {
+            RowContent(title: code?.code.chunked(3) ?? "—", subtitle: label) {
+                if let code { ring(code).padding(.trailing, 48 - 6) }
+            }
+        }
+        .buttonStyle(RowPressStyle(position: position))
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(label)
+        .accessibilityValue(code.map { "\($0.code), \(model.strings(.secondsLeft, $0.secondsRemaining))" } ?? "")
+        .accessibilityIdentifier("totp")
+        .overlay(alignment: .trailing) {
+            if let code {
+                PlainIconButton(icon: .contentCopy, label: "\(model.strings(.copy)), \(label)", identifier: "copy.\(label)") {
+                    model.copy(code.code)
+                }
+                .padding(.trailing, 10)
             }
         }
     }
 
-    var body: some View {
-        NavigationStack {
-            Screen {
-                if codes.isEmpty {
-                    StadeEmptyState(
-                        systemImage: "shield", title: model.strings(.authenticatorEmptyTitle), message: model.strings(.authenticatorEmptyBody)
-                    )
-                    VStack(spacing: 12) {
-                        Button { scanning = true } label: { Label(model.strings(.scanQr), systemImage: "qrcode.viewfinder") }
-                        Button(model.strings(.authenticatorImport)) { importing = true }
-                    }
-                    .buttonStyle(StadeFilledButtonStyle(.tonal))
-                } else {
-                    ForEach(Array(codes.enumerated()), id: \.element.item.id) { index, entry in
-                        TotpRow(
-                            title: entry.item.displayTitle,
-                            subtitle: [entry.item.displayTitle, entry.secret.account]
-                                .filter { !$0.isBlank }
-                                .reduce(into: [String]()) { names, name in
-                                    if !names.contains(where: { $0.contains(name) }) { names.append(name) }
-                                }
-                                .joined(separator: " • "),
-                            secret: entry.secret,
-                            position: .at(index, of: codes.count)
-                        )
-                    }
-                }
-            }
-            .navigationTitle(model.strings(.tabAuthenticator))
-            .toolbar {
-                Menu {
-                    Button { scanning = true } label: { Label(model.strings(.scanQr), systemImage: "qrcode.viewfinder") }
-                    Button { editor = EditorRequest(type: .authenticator) } label: {
-                        Label(model.strings(.newAuthenticator), systemImage: "plus")
-                    }
-                    Button { importing = true } label: {
-                        Label(model.strings(.authenticatorImport), systemImage: "square.and.arrow.down")
-                    }
-                } label: { Image(systemName: "plus") }
-                    .accessibilityLabel(model.strings(.addItem))
-                    .accessibilityIdentifier("addCode")
-            }
+    private func ring(_ code: TotpCode) -> some View {
+        let tint = code.secondsRemaining <= 5 ? StadeSignal.critical : palette.primary.color
+        let progress = min(max(Double(code.secondsRemaining) / Double(max(code.periodSeconds, 1)), 0), 1)
+        return ZStack {
+            Circle().stroke(tint.opacity(0.2), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.easeInOut(duration: 0.4), value: progress)
+            Text(verbatim: String(code.secondsRemaining))
+                .typography(.labelSmall)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.3)
+                .foregroundStyle(tint)
+                .padding(6)
         }
-        .sheet(item: $editor) { ItemEditor(request: $0) }
-        .sheet(isPresented: $importing) { CodeImportSheet() }
-        .sheet(isPresented: $scanning) { CodeImportSheet(startsScanning: true) }
+        .frame(width: 34, height: 34)
     }
 }
 
 struct GeneratorScreen: View {
     @Environment(AppModel.self) private var model
-
-    var body: some View {
-        NavigationStack {
-            Screen { GeneratorPanel { _ in EmptyView() } }
-                .navigationTitle(model.strings(.tabGenerator))
-        }
-    }
-}
-
-struct GeneratorSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let onUse: (String) -> Void
-
-    var body: some View {
-        NavigationStack {
-            Screen {
-                GeneratorPanel { generated in
-                    Button(model.strings(.usePassword)) {
-                        onUse(generated)
-                        dismiss()
-                    }
-                    .buttonStyle(StadeFilledButtonStyle())
-                    .accessibilityIdentifier("useGenerated")
-                }
-            }
-            .navigationTitle(model.strings(.tabGenerator))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(model.strings(.cancel)) { dismiss() } }
-            }
-        }
-    }
-}
-
-private struct GeneratorPanel<Action: View>: View {
-    @Environment(AppModel.self) private var model
     @Environment(\.stadePalette) private var palette
     @State private var usesPhrase = false
     @State private var password = PasswordRecipe()
     @State private var phrase = PassphraseRecipe()
-    @State private var generated = ""
-    @ViewBuilder let action: (String) -> Action
+    @State private var generated = Self.generate(usesPhrase: false, password: PasswordRecipe(), phrase: PassphraseRecipe())
 
-    private var entropy: Double { usesPhrase ? phrase.entropyBits : password.entropyBits }
+    private var entropy: Double { generated.isEmpty ? 0 : usesPhrase ? phrase.entropyBits : password.entropyBits }
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text(generated.isEmpty ? model.strings(.generatorNoCharacterSets) : generated)
-                .font(generated.isEmpty ? StadeFont.body : .title3.monospaced())
-                .frame(maxWidth: .infinity, minHeight: 88)
-                .padding(20)
-                .background(palette.surfaceContainer.color, in: RoundedRectangle(cornerRadius: StadeRadius.large, style: .continuous))
-                .accessibilityLabel(model.strings(generated.isEmpty ? .generatorNoCharacterSets : usesPhrase ? .generatorPassphrase : .generatorPassword))
-                .accessibilityValue(usesPhrase ? generated : generated.map(String.init).joined(separator: " "))
-                .accessibilityIdentifier("generated")
-            StrengthView(entropyBits: generated.isEmpty ? 0 : entropy).padding(.horizontal, 12)
-            ViewThatFits(in: .horizontal) {
-                HStack { actions }
-                VStack { actions }
+        Page(inset: 20) {
+            Text(model.strings(.generatorTitle)).typography(.titleLarge).accessibilityAddTraits(.isHeader).padding(.top, 20)
+            SegmentedChoice(
+                options: [
+                    (false, model.strings(.generatorPassword), "generatorPassword"),
+                    (true, model.strings(.generatorPassphrase), "generatorPassphrase")
+                ],
+                selection: $usesPhrase
+            )
+            .padding(.top, 14)
+            output.padding(.top, 18)
+            StrengthBar(entropyBits: entropy).padding(.top, 12)
+            HStack(spacing: 12) {
+                Button(model.strings(.copy)) { model.copy(generated) }
+                    .buttonStyle(.action(.filled, fills: true, height: 52))
+                    .disabled(generated.isEmpty)
+                    .accessibilityIdentifier("copyGenerated")
+                Button(action: generate) {
+                    Icon(.refresh, size: 22)
+                        .foregroundStyle(palette.onSecondaryContainer.color)
+                        .frame(width: 52, height: 52)
+                        .background(palette.secondaryContainer.color, in: Circle())
+                }
+                .buttonStyle(PressScaleStyle())
+                .accessibilityLabel(model.strings(.regenerate))
+                .accessibilityIdentifier("regenerate")
             }
-            if !generated.isEmpty { action(generated) }
-            Picker(model.strings(.tabGenerator), selection: $usesPhrase) {
-                Text(model.strings(.generatorPassword)).tag(false)
-                Text(model.strings(.generatorPassphrase)).tag(true)
-            }
-            .pickerStyle(.segmented)
+            .padding(.top, 16)
             if usesPhrase { phraseOptions } else { passwordOptions }
         }
-        .padding(.top, 12)
-        .onAppear { if generated.isEmpty { generate() } }
         .onChange(of: usesPhrase) { generate() }
         .onChange(of: password) { generate() }
         .onChange(of: phrase) { generate() }
-        .sensoryFeedback(.selection, trigger: generated)
     }
 
-    private var passwordOptions: some View {
-        VStack(spacing: 2) {
-            slider(.generatorLength, $password.length, 8...64)
-            toggle(.generatorUppercase, $password.uppercase, .middle)
-            toggle(.generatorLowercase, $password.lowercase, .middle)
-            toggle(.generatorDigits, $password.digits, .middle)
-            toggle(.generatorSymbols, $password.symbols, .middle)
-            toggle(.generatorExcludeAmbiguous, $password.excludeAmbiguous, .bottom)
-        }
-    }
-
-    @ViewBuilder private var actions: some View {
-        Button { generate() } label: { Label(model.strings(.regenerate), systemImage: "arrow.clockwise") }
-            .buttonStyle(StadeFilledButtonStyle(.tonal))
-        Button { model.copy(generated) } label: { Label(model.strings(.copy), systemImage: "doc.on.doc") }
-            .buttonStyle(StadeFilledButtonStyle(.tonal))
-            .disabled(generated.isEmpty)
-    }
-
-    private var phraseOptions: some View {
-        VStack(spacing: 2) {
-            slider(.generatorWords, $phrase.words, 6...16)
-            toggle(.generatorCapitalize, $phrase.capitalize, .middle)
-            toggle(.generatorIncludeNumber, $phrase.includeNumber, .bottom)
-        }
-    }
-
-    private func slider(_ title: TextKey, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
-        let number = Binding { Double(value.wrappedValue) } set: { value.wrappedValue = Int($0.rounded()) }
-        return VStack(alignment: .leading) {
-            HStack {
-                Text(model.strings(title)).font(StadeFont.titleMedium)
-                Spacer()
-                Text(String(value.wrappedValue)).monospacedDigit()
-            }
-            .accessibilityHidden(true)
-            Slider(value: number, in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
-                .accessibilityLabel(model.strings(title))
-                .accessibilityValue(String(value.wrappedValue))
-        }
-        .padding(16)
-        .background(
-            palette.surfaceContainer.color,
-            in: UnevenRoundedRectangle(
-                topLeadingRadius: StadeRadius.large, bottomLeadingRadius: StadeRadius.connected,
-                bottomTrailingRadius: StadeRadius.connected, topTrailingRadius: StadeRadius.large
+    private var output: some View {
+        Text(generated.isEmpty ? model.strings(.generatorNoCharacterSets) : generated)
+            .typography(generated.isEmpty ? .bodyMedium : .titleMedium, design: generated.isEmpty ? .default : .monospaced)
+            .foregroundStyle(generated.isEmpty ? palette.error.color : palette.onBackground.color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .background(palette.surfaceContainerHigh.color, in: RoundedRectangle(cornerRadius: 16))
+            .accessibilityElement()
+            .accessibilityLabel(
+                model.strings(generated.isEmpty ? .generatorNoCharacterSets : usesPhrase ? .generatorPassphrase : .generatorPassword)
             )
-        )
+            .accessibilityValue(usesPhrase ? generated : generated.spelled)
+            .accessibilityIdentifier("generated")
     }
 
-    private func toggle(_ title: TextKey, _ value: Binding<Bool>, _ position: GroupPosition) -> some View {
-        ToggleRow(title: model.strings(title), isOn: value, position: position)
+    @ViewBuilder private var passwordOptions: some View {
+        length(.generatorLength, $password.length, 8...64)
+        SwitchLine(title: model.strings(.generatorLowercase), isOn: $password.lowercase)
+        SwitchLine(title: model.strings(.generatorUppercase), isOn: $password.uppercase)
+        SwitchLine(title: model.strings(.generatorDigits), isOn: $password.digits)
+        SwitchLine(title: model.strings(.generatorSymbols), isOn: $password.symbols)
+        SwitchLine(title: model.strings(.generatorExcludeAmbiguous), isOn: $password.excludeAmbiguous)
+    }
+
+    @ViewBuilder private var phraseOptions: some View {
+        length(.generatorWords, $phrase.words, 6...16)
+        SwitchLine(title: model.strings(.generatorCapitalize), isOn: $phrase.capitalize)
+        SwitchLine(title: model.strings(.generatorIncludeNumber), isOn: $phrase.includeNumber)
+    }
+
+    @ViewBuilder private func length(_ title: TextKey, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
+        Text(verbatim: "\(model.strings(title)): \(value.wrappedValue)")
+            .typography(.labelLarge)
+            .accessibilityHidden(true)
+            .padding(.top, 24)
+        StepSlider(title: model.strings(title), value: value, range: range)
     }
 
     private func generate() {
-        let generator = PasswordGenerator()
-        generated = (try? usesPhrase ? generator.passphrase(phrase) : generator.password(password)) ?? ""
+        generated = Self.generate(usesPhrase: usesPhrase, password: password, phrase: phrase)
     }
-}
 
-struct ToggleRow: View {
-    @Environment(\.stadePalette) private var palette
-    let title: String
-    var subtitle: String?
-    var systemImage: String?
-    @Binding var isOn: Bool
-    var position = GroupPosition.single
-    var identifier: String?
-
-    var body: some View {
-        StadeRow(title: title, subtitle: subtitle, systemImage: systemImage, position: position) {
-            Toggle(title, isOn: $isOn)
-                .labelsHidden()
-                .tint(StadeSignal.excellent)
-                .accessibilityIdentifier(identifier ?? title)
-        }
+    private static func generate(usesPhrase: Bool, password: PasswordRecipe, phrase: PassphraseRecipe) -> String {
+        let generator = PasswordGenerator()
+        return (try? usesPhrase ? generator.passphrase(phrase) : generator.password(password)) ?? ""
     }
 }
 
 struct HealthScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.stadePalette) private var palette
 
     var body: some View {
         let report = VaultHealth.analyze(model.snapshot.items, nowMillis: Int64(Date().timeIntervalSince1970 * 1000))
-        NavigationStack {
-            Screen {
-                VStack(spacing: 12) {
-                    Text(model.strings(.healthScore, report.score)).font(.largeTitle.weight(.semibold)).monospacedDigit()
-                    StadeMeter(
-                        fraction: Double(report.score) / 100, tint: tint(report.score),
-                        label: model.strings(.healthTitle), detail: model.strings.plural(.itemCount, report.totalLogins)
-                    )
-                }
-                .padding(.vertical, 20)
-                .padding(.horizontal, 12)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("healthScore")
-                if report.findings.isEmpty {
-                    StadeEmptyState(systemImage: "checkmark.shield", title: model.strings(.healthAllClear), message: "")
-                }
-                ForEach(HealthIssue.allCases, id: \.self) { issue in
-                    let findings = report.findings(issue)
-                    if !findings.isEmpty {
-                        StadeSectionLabel(model.strings(issue.label))
-                        ForEach(Array(findings.enumerated()), id: \.element) { index, finding in
-                            NavigationLink(value: finding.itemId) {
-                                StadeRow(
-                                    title: finding.title.isBlankOr(String(finding.itemId.prefix(8))),
-                                    subtitle: detail(finding), systemImage: issue.symbol, position: .at(index, of: findings.count)
-                                ) { Chevron() }
-                            }
-                            .buttonStyle(StadePressStyle())
-                        }
-                    }
+        Page(inset: 20) {
+            HStack {
+                Text(model.strings(.healthTitle)).typography(.headlineSmall).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text(model.strings(.healthScore, report.score))
+                    .typography(.headlineSmall)
+                    .monospacedDigit()
+                    .foregroundStyle(tint(report.score))
+                    .accessibilityIdentifier("healthScore")
+            }
+            .padding(.top, 20)
+            Text(model.strings.plural(.itemCount, report.totalLogins))
+                .typography(.bodySmall)
+                .foregroundStyle(palette.onSurfaceVariant.color)
+                .padding(.top, 4)
+                .padding(.bottom, 20)
+            if !report.reuseGroups.isEmpty {
+                title(.healthReused).padding(.vertical, 8)
+                VStack(spacing: 8) { ForEach(report.reuseGroups) { ReuseGroupCard(group: $0) } }.padding(.bottom, 16)
+            }
+            if report.findings.isEmpty {
+                Text(model.strings(.healthAllClear))
+                    .typography(.bodyMedium)
+                    .foregroundStyle(palette.onSurfaceVariant.color)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+            }
+            ForEach(HealthIssue.allCases.filter { $0 != .reused }, id: \.self) { issue in
+                let findings = report.findings(issue)
+                if !findings.isEmpty {
+                    Rectangle().fill(palette.outlineVariant.color).frame(height: 1)
+                    title(issue.label).padding(.top, 16).padding(.bottom, 4)
+                    ForEach(findings, id: \.self) { finding in item(finding) }
                 }
             }
-            .navigationTitle(model.strings(.healthTitle))
-            .navigationDestination(for: String.self) { ItemDetailScreen(id: $0) }
         }
+    }
+
+    private func title(_ key: TextKey) -> some View {
+        Text(model.strings(key)).typography(.titleSmall).accessibilityAddTraits(.isHeader)
+    }
+
+    private func item(_ finding: HealthFinding) -> some View {
+        Button { model.open(.item(finding.itemId)) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(finding.title.isBlankOr(String(finding.itemId.prefix(8)))).typography(.bodyLarge)
+                if let detail = detail(finding) {
+                    Text(detail).typography(.bodyMedium).foregroundStyle(palette.onSurfaceVariant.color)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle(scale: 0.97))
     }
 
     private func detail(_ finding: HealthFinding) -> String? {
         switch finding.issue {
-        case .reused: model.strings(.healthReusedDetail, finding.detail)
         case .old: model.strings(.healthOldDetail, finding.detail)
         case .weak: finding.detail.split(separator: " ").first.flatMap { Int($0) }.map { model.strings(.entropyBits, $0) }
         case .expiringCard: finding.detail
-        case .missingTotp: nil
+        case .missingTotp, .reused: nil
         }
     }
 
     private func tint(_ score: Int) -> Color {
         switch score {
-        case ..<40: StadeSignal.critical
-        case ..<60: StadeSignal.weak
-        case ..<80: StadeSignal.fair
-        default: StadeSignal.excellent
+        case 85...: StadeSignal.excellent
+        case 65...: StadeSignal.strong
+        case 45...: StadeSignal.fair
+        case 25...: StadeSignal.weak
+        default: StadeSignal.critical
         }
+    }
+}
+
+private struct ReuseGroupCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.stadePalette) private var palette
+    @State private var isExpanded = false
+    let group: ReuseGroup
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button { withAnimation(.easeInOut(duration: 0.25)) { isExpanded.toggle() } } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.strings.plural(.healthReuseGroup, group.members.count)).typography(.titleMedium)
+                        Text(model.strings(.healthReuseGroupBody)).typography(.bodySmall).foregroundStyle(palette.onSurfaceVariant.color)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Icon(.expandMore).foregroundStyle(palette.onSurfaceVariant.color).rotationEffect(.degrees(isExpanded ? 180 : 0))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(model.strings(isExpanded ? .openSourceLicensesExpanded : .openSourceLicensesCollapsed))
+            .accessibilityIdentifier("reuseGroup")
+            if isExpanded {
+                VStack(spacing: 0) {
+                    ForEach(group.members) { member in
+                        Button { model.open(.item(member.id)) } label: {
+                            HStack {
+                                Text(member.title).typography(.bodyMedium).frame(maxWidth: .infinity, alignment: .leading)
+                                Chevron()
+                            }
+                            .padding(.leading, 16)
+                            .padding(.trailing, 12)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.bottom, 6)
+            }
+        }
+        .background(palette.surfaceContainer.color, in: RoundedRectangle(cornerRadius: 18))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 }
 
@@ -295,16 +360,6 @@ private extension HealthIssue {
         case .old: .healthOld
         case .missingTotp: .healthMissingTotp
         case .expiringCard: .healthExpiringCard
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .reused: "doc.on.doc.fill"
-        case .weak: "exclamationmark.triangle.fill"
-        case .old: "clock.fill"
-        case .missingTotp: "shield.slash.fill"
-        case .expiringCard: "creditcard.fill"
         }
     }
 }

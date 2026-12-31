@@ -215,9 +215,11 @@ final class LanListener: Sendable {
 
     let port: UInt16
     private let listener: NWListener
+    private let ended: Task<Void, Never>
 
-    private init(_ listener: NWListener, port: UInt16) {
+    private init(_ listener: NWListener, port: UInt16, states: AsyncStream<NWListener.State>) {
         self.listener = listener
+        ended = Task { for await _ in states {} }
         self.port = port
     }
 
@@ -230,6 +232,8 @@ final class LanListener: Sendable {
     }
 
     func stop() { listener.cancel() }
+
+    func waitUntilClosed() async { await ended.value }
 
     private static func bind(_ port: UInt16, _ serve: @escaping @Sendable (LanLink) async -> Void) async -> LanListener? {
         guard let endpoint = NWEndpoint.Port(rawValue: port), let listener = try? NWListener(using: LanLink.parameters, on: endpoint)
@@ -252,7 +256,7 @@ final class LanListener: Sendable {
         return await withTaskCancellationHandler {
             for await state in states {
                 switch state {
-                case .ready: return LanListener(listener, port: port)
+                case .ready: return LanListener(listener, port: port, states: states)
                 case .failed, .waiting:
                     listener.cancel()
                     return nil

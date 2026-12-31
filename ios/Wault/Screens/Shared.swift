@@ -2,130 +2,45 @@ import StadeUI
 import SwiftUI
 import WaultKit
 
-struct Screen<Content: View>: View {
+struct Page<Content: View>: View {
     @Environment(\.stadePalette) private var palette
-    private let content: Content
-
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    @Environment(\.homeBarClearance) private var clearance
+    var inset: CGFloat = 16
+    var width: CGFloat = 640
+    @ViewBuilder let content: Content
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 2) { content }
-                .frame(maxWidth: 640)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 32)
+            VStack(alignment: .leading, spacing: 0) { content }
+                .frame(maxWidth: width)
+                .padding(.horizontal, inset)
+                .padding(.bottom, clearance + 24)
                 .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(palette.background.color)
+        .background(palette.background.color, ignoresSafeAreaEdges: .all)
     }
 }
 
-struct Chevron: View {
-    @Environment(\.stadePalette) private var palette
-
-    var body: some View {
-        Image(systemName: "chevron.forward")
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(palette.onSurfaceVariant.color)
-            .accessibilityHidden(true)
-    }
+extension EnvironmentValues {
+    @Entry var homeBarClearance: CGFloat = 0
 }
 
-struct RowButton<Trailing: View>: View {
-    let title: String
-    var subtitle: String?
-    var systemImage: String?
-    var tint: Color?
-    var position = GroupPosition.single
-    var destructive = false
-    var identifier: String?
-    let action: () -> Void
-    @ViewBuilder var trailing: () -> Trailing
+struct RowGroup<Content: View>: View {
+    @ViewBuilder let content: Content
 
-    var body: some View {
-        Button(action: action) {
-            StadeRow(
-                title: title, subtitle: subtitle, systemImage: systemImage, imageTint: tint,
-                position: position, destructive: destructive, trailing: trailing
-            )
-        }
-        .buttonStyle(StadePressStyle())
-        .accessibilityIdentifier(identifier ?? title)
-    }
-}
-
-struct FieldText: View {
-    let title: String
-    @Binding var text: String
-    var identifier: String
-    var keyboard = UIKeyboardType.default
-    var capitalization = TextInputAutocapitalization.never
-    var multiline = false
-    var isInvalid = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if !text.isEmpty {
-                Text(title).font(StadeFont.label).foregroundStyle(.secondary).accessibilityHidden(true)
-            }
-            TextField(title, text: $text, axis: multiline ? .vertical : .horizontal)
-                .lineLimit(multiline ? 3...12 : 1...1)
-                .keyboardType(keyboard)
-                .textInputAutocapitalization(capitalization)
-                .autocorrectionDisabled()
-                .accessibilityLabel(title)
-                .accessibilityIdentifier(identifier)
-        }
-        .padding(.vertical, 8)
-        .modifier(StadeFieldBackground(isInvalid: isInvalid))
-    }
-}
-
-struct ErrorText: View {
-    @Environment(\.stadePalette) private var palette
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(StadeFont.bodySmall)
-            .foregroundStyle(palette.error.color)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("error")
-    }
-}
-
-extension StrengthLevel {
-    var tint: Color {
-        switch self {
-        case .critical: StadeSignal.critical
-        case .weak: StadeSignal.weak
-        case .fair: StadeSignal.fair
-        case .strong: StadeSignal.strong
-        case .excellent: StadeSignal.excellent
-        }
-    }
-
-    var label: TextKey {
-        switch self {
-        case .critical: .strengthCritical
-        case .weak: .strengthWeak
-        case .fair: .strengthFair
-        case .strong: .strengthStrong
-        case .excellent: .strengthExcellent
-        }
-    }
+    var body: some View { VStack(spacing: 2) { content } }
 }
 
 extension ItemType {
-    var symbol: String {
+    var icon: WaultIcon {
         switch self {
-        case .login: "key.fill"
-        case .card: "creditcard.fill"
-        case .note: "note.text"
-        case .identity: "person.text.rectangle.fill"
-        case .sshKey: "terminal.fill"
-        case .authenticator: "shield.lefthalf.filled"
+        case .login: .key
+        case .card: .creditCard
+        case .note: .notes
+        case .identity: .badge
+        case .sshKey: .terminal
+        case .authenticator: .shield
         }
     }
 
@@ -160,18 +75,18 @@ enum FolderSymbol: String, CaseIterable {
 
     init(id: String) { self = FolderSymbol(rawValue: id) ?? .folder }
 
-    var systemImage: String {
+    var icon: WaultIcon {
         switch self {
-        case .folder: "folder.fill"
-        case .bank: "building.columns.fill"
-        case .work: "briefcase.fill"
-        case .home: "house.fill"
-        case .shopping: "cart.fill"
-        case .gaming: "gamecontroller.fill"
-        case .school: "graduationcap.fill"
-        case .family: "figure.2.and.child.holdinghands"
-        case .cloud: "cloud.fill"
-        case .personal: "heart.fill"
+        case .folder: .folder
+        case .bank: .accountBalance
+        case .work: .work
+        case .home: .home
+        case .shopping: .shoppingCart
+        case .gaming: .sportsEsports
+        case .school: .school
+        case .family: .familyRestroom
+        case .cloud: .cloud
+        case .personal: .favorite
         }
     }
 
@@ -199,4 +114,22 @@ extension Localizer {
         default: self(.remainingHours, (seconds + 3599) / 3600)
         }
     }
+
+    func elapsed(since millis: Int64, now: Date) -> String {
+        let seconds = Int(now.timeIntervalSince1970) - Int(millis / 1000)
+        return switch seconds {
+        case ..<60: self(.justNow)
+        case ..<3600: plural(.minutesAgo, seconds / 60)
+        case ..<86400: plural(.hoursAgo, seconds / 3600)
+        default: plural(.daysAgo, seconds / 86400)
+        }
+    }
+}
+
+extension String {
+    func chunked(_ size: Int) -> String {
+        stride(from: 0, to: count, by: size).map { String(dropFirst($0).prefix(size)) }.joined(separator: " ")
+    }
+
+    var spelled: String { map(String.init).joined(separator: " ") }
 }

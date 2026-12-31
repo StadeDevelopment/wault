@@ -214,4 +214,90 @@ struct AppModelTests {
         #expect(model.stage == .unlocked)
         #expect(model.snapshot.items.isEmpty)
     }
+
+    private func recoveryKey(_ model: AppModel) async throws -> String {
+        for _ in 0..<200 where model.stage == .loading { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .recoveryKey(let key) = model.stage else {
+            Issue.record("stage \(model.stage)")
+            return ""
+        }
+        return key
+    }
+
+    @Test(arguments: [true, false])
+    func leavingTheFirstPairingShowsTheRecoveryKey(_ goesBack: Bool) async throws {
+        let model = await makeModel()
+        await model.create(password, joining: true)
+        #expect(model.stage == .unlocked)
+        #expect(model.path == [.pair(joining: true)])
+        if goesBack { model.back() } else { model.showVault() }
+        #expect(model.path.isEmpty)
+        #expect(model.stage != .unlocked)
+        let key = try await recoveryKey(model)
+        model.finishRecoveryKey()
+        #expect(model.stage == .unlocked)
+        model.lockNow()
+        await settle(model)
+        await model.unlock(password)
+        #expect(model.stage == .unlocked)
+        model.lockNow()
+        await settle(model)
+        await model.unlockWithRecoveryKey(key)
+        #expect(model.stage == .unlocked)
+    }
+
+    @Test func lockingDuringTheFirstPairingShowsTheRecoveryKeyAtTheNextUnlock() async throws {
+        let model = await makeModel()
+        await model.create(password, joining: true)
+        model.lockNow()
+        await settle(model)
+        #expect(model.stage == .locked)
+        let relaunched = await makeModel()
+        #expect(relaunched.stage == .locked)
+        await relaunched.unlock(password)
+        let key = try await recoveryKey(relaunched)
+        relaunched.finishRecoveryKey()
+        relaunched.lockNow()
+        await settle(relaunched)
+        await relaunched.unlockWithRecoveryKey(key)
+        #expect(relaunched.stage == .unlocked)
+    }
+
+    @Test func lockingForgetsWhereTheVaultWasOpen() async {
+        let model = await unlockedModel()
+        model.open(.settings(.security))
+        model.filter = .favorites
+        model.lockNow()
+        #expect(model.path.isEmpty)
+        #expect(model.filter == nil)
+        #expect(model.tab == .vault)
+    }
+
+    @Test func unsavedEditsAreNotLeftSilently() async throws {
+        let model = await unlockedModel()
+        model.open(.edit(EditorRequest()))
+        model.holdsEdits = true
+        model.back()
+        #expect(model.path == [.edit(EditorRequest())])
+        let leave = try #require(model.pendingLeave)
+        model.holdsEdits = false
+        leave()
+        #expect(model.path.isEmpty)
+        model.open(.edit(EditorRequest()))
+        model.finishEditing("saved")
+        #expect(model.path == [.item("saved")])
+        model.push(.edit(EditorRequest(itemId: "saved")))
+        model.finishEditing("saved")
+        #expect(model.path == [.item("saved")])
+        model.lockNow()
+    }
+
+    @Test func syncSwitchesReachTheSettings() async {
+        let model = await unlockedModel()
+        await model.setSyncsDevices(false)
+        await model.setUsesLocalNetwork(false)
+        #expect(!model.settings.syncsDevices)
+        #expect(!model.settings.usesLocalNetwork)
+        model.lockNow()
+    }
 }

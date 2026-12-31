@@ -2,164 +2,227 @@ import StadeUI
 import SwiftUI
 import WaultKit
 
-private struct EntryLayout<Content: View>: View {
-    @ScaledMetric(relativeTo: .title) private var markSize: CGFloat = 76
-    let title: String
-    let message: String
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        Screen {
-            VStack(spacing: 16) {
-                WaultMark.shape.fill(.primary)
-                    .frame(width: min(markSize, 120), height: min(markSize, 120))
-                    .padding(.top, 48)
-                    .accessibilityHidden(true)
-                Text(title).font(StadeFont.headline).accessibilityAddTraits(.isHeader)
-                Text(message).foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 12) { content }
-                    .multilineTextAlignment(.leading)
-                    .padding(.top, 16)
-            }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 440)
-            .frame(maxWidth: .infinity)
-        }
-    }
-}
-
 struct OnboardingScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.stadePalette) private var palette
     @State private var password = ""
     @State private var confirmation = ""
-    @State private var error: TextKey?
+    @State private var isConfirming = false
 
-    var body: some View {
-        EntryLayout(title: model.strings(.onboardingTitle), message: model.strings(.onboardingBody)) {
-            StadeSecretField(
-                text: $password, labels: model.secretLabels(.masterPasswordLabel), identifier: "newPassword",
-                submitLabel: .next, isInvalid: error == .masterPasswordTooWeak
-            )
-            if !password.isEmpty { StrengthView(entropyBits: StrengthMeter.evaluate(password).entropyBits) }
-            StadeSecretField(
-                text: $confirmation, labels: model.secretLabels(.masterPasswordConfirmLabel), identifier: "confirmPassword",
-                isInvalid: error == .masterPasswordMismatch, onSubmit: create
-            )
-            if let error { ErrorText(text: model.strings(error)) }
-            Button(action: create) {
-                if model.busy { ProgressView().tint(.gray) } else { Text(model.strings(.createVault)) }
-            }
-            .buttonStyle(StadeFilledButtonStyle())
-            .disabled(model.busy || password.isEmpty)
-            .accessibilityIdentifier("createVault")
-            Text(model.strings(.onboardingJoinHint)).font(StadeFont.bodySmall).foregroundStyle(.secondary)
-        }
-        .onChange(of: password) { error = nil }
-        .onChange(of: confirmation) { error = nil }
+    private var isAcceptable: Bool { StrengthMeter.isAcceptableMasterPassword(password) }
+    private var canSubmit: Bool { !model.busy && isAcceptable && password == confirmation }
+
+    private var error: TextKey? {
+        guard !confirmation.isEmpty, !password.isEmpty else { return nil }
+        if !isAcceptable { return .masterPasswordTooWeak }
+        return password == confirmation || isConfirming && password.hasPrefix(confirmation) ? nil : .masterPasswordMismatch
     }
 
-    private func create() {
-        guard !model.busy else { return }
-        if !StrengthMeter.isAcceptableMasterPassword(password) {
-            error = .masterPasswordTooWeak
-        } else if password != confirmation {
-            error = .masterPasswordMismatch
-        } else {
-            let accepted = password
-            Task { await model.create(accepted) }
+    var body: some View {
+        Page(inset: 24, width: 480) {
+            Text(model.strings(.onboardingTitle)).typography(.titleLarge).accessibilityAddTraits(.isHeader).padding(.top, 56)
+            Text(model.strings(.onboardingBody)).typography(.bodyMedium).foregroundStyle(palette.onSurfaceVariant.color).padding(.top, 8)
+            OutlinedField(
+                title: model.strings(.masterPasswordLabel), text: $password, identifier: "newPassword", kind: .secret, submitLabel: .next
+            )
+            .padding(.top, 24)
+            StrengthBar(password: password).padding(.top, 12)
+            OutlinedField(
+                title: model.strings(.masterPasswordConfirmLabel), text: $confirmation, identifier: "confirmPassword", kind: .secret,
+                isInvalid: error == .masterPasswordMismatch
+            ) { create() }
+            .padding(.top, 8)
+            if let error { ErrorText(text: model.strings(error)).padding(.top, 8) }
+            Button { create() } label: { Text(model.strings(.createVault)) }
+                .buttonStyle(.action(.filled, fills: true))
+                .disabled(!canSubmit)
+                .accessibilityIdentifier("createVault")
+                .padding(.top, 24)
+            Button { create(joining: true) } label: { Text(model.strings(.pairJoinAction)) }
+                .buttonStyle(.action(.text, fills: true))
+                .disabled(!canSubmit)
+                .accessibilityIdentifier("joinVault")
+                .padding(.top, 8)
+            Text(model.strings(.pairJoinBody)).typography(.bodySmall).foregroundStyle(palette.onSurfaceVariant.color).padding(.vertical, 8)
         }
+        .disabled(model.busy)
+        .onChange(of: password) { isConfirming = false }
+        .onChange(of: confirmation) { isConfirming = true }
+    }
+
+    private func create(joining: Bool = false) {
+        guard canSubmit else { return }
+        let accepted = password
+        Task { await model.create(accepted, joining: joining) }
     }
 }
 
 struct RecoveryKeyScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.stadePalette) private var palette
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isSceneCaptured) private var isCaptured
+    private var isVisible: Bool { scenePhase == .active && !isCaptured && model.finishedSplash }
     let recoveryKey: String
 
     var body: some View {
-        EntryLayout(title: model.strings(.recoveryKeyTitle), message: model.strings(.recoveryKeyBody)) {
-            Text(recoveryKey)
-                .font(.title3.monospaced().weight(.medium))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(20)
-                .background(palette.surfaceContainer.color, in: RoundedRectangle(cornerRadius: StadeRadius.large))
-                .accessibilityLabel(model.strings(.recoveryKeyLabel))
-                .accessibilityValue(recoveryKey.map(String.init).joined(separator: " "))
-                .accessibilityIdentifier("recoveryKey")
-            Button(model.strings(.copy)) { model.copy(recoveryKey) }
-                .buttonStyle(StadeFilledButtonStyle(.tonal))
-            Button(model.strings(.recoveryKeySaved)) { model.finishRecoveryKey() }
-                .buttonStyle(StadeFilledButtonStyle())
-                .accessibilityIdentifier("recoverySaved")
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.strings(.recoveryKeyTitle)).typography(.titleLarge).accessibilityAddTraits(.isHeader)
+                    Text(model.strings(.recoveryKeyBody))
+                        .typography(.bodyMedium)
+                        .foregroundStyle(palette.onSurfaceVariant.color)
+                        .padding(.top, 8)
+                    Text(recoveryKey)
+                        .typography(.titleMedium, design: .monospaced)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(20)
+                        .background(palette.surfaceContainerHigh.color, in: RoundedRectangle(cornerRadius: 16))
+                        .accessibilityLabel(model.strings(.recoveryKeyLabel))
+                        .accessibilityValue(recoveryKey.spelled)
+                        .accessibilityIdentifier("recoveryKey")
+                        .padding(.top, 24)
+                    Button(model.strings(.copy)) { model.copy(recoveryKey) }
+                        .buttonStyle(.action(.text, fills: true))
+                        .padding(.top, 12)
+                    Button(model.strings(.recoveryKeySaved)) { model.finishRecoveryKey() }
+                        .buttonStyle(.action(.filled, fills: true))
+                        .accessibilityIdentifier("recoverySaved")
+                        .padding(.top, 24)
+                }
+                .padding(24)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .onChange(of: isVisible, initial: true) { _, isVisible in if isVisible { model.recoveryKeyShown() } }
     }
 }
 
 struct LockScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.stadePalette) private var palette
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var password = ""
     @State private var recoveryKey = ""
     @State private var usesRecoveryKey = false
+    @State private var isTyping = false
 
     var body: some View {
-        EntryLayout(title: "Wault", message: model.strings(usesRecoveryKey ? .recoveryKeyLabel : .unlockSubtitle)) {
-            if usesRecoveryKey {
-                FieldText(
-                    title: model.strings(.recoveryKeyPlaceholder), text: $recoveryKey,
-                    identifier: "recoveryKeyField", capitalization: .characters, multiline: true
-                )
-            } else {
-                StadeSecretField(
-                    text: $password, labels: model.secretLabels(.masterPasswordLabel), identifier: "masterPassword",
-                    submitLabel: .go, isInvalid: model.unlockMessage != nil, onSubmit: unlock
-                )
-            }
-            TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                let remaining = Int((model.lockoutUntil?.timeIntervalSince(timeline.date) ?? 0).rounded(.up))
-                VStack(alignment: .leading, spacing: 12) {
-                    if remaining > 0 {
-                        ErrorText(text: model.strings(.retryIn, model.strings.remaining(remaining)))
-                    } else if let message = model.unlockMessage {
-                        ErrorText(text: text(for: message))
+        ScrollView {
+            VStack(spacing: 0) {
+                mark.padding(.top, isTyping ? 16 : 72)
+                Text(verbatim: "Wault").typography(.titleLarge).accessibilityAddTraits(.isHeader).padding(.top, 20)
+                Text(model.strings(usesRecoveryKey ? .useRecoveryKey : .unlockSubtitle))
+                    .typography(.bodyMedium)
+                    .foregroundStyle(palette.onSurfaceVariant.color)
+                    .padding(.top, 4)
+                TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                    let remaining = Int((model.lockoutUntil?.timeIntervalSince(timeline.date) ?? 0).rounded(.up))
+                    VStack(spacing: 0) {
+                        entry(isLockedOut: remaining > 0)
+                        if remaining > 0 {
+                            ErrorText(text: model.strings(.retryIn, model.strings.remaining(remaining))).padding(.top, 12)
+                        } else if let message = model.unlockMessage {
+                            ErrorText(text: text(for: message)).padding(.top, 12)
+                        }
                     }
-                    Button(action: unlock) {
-                        if model.busy { ProgressView().tint(.gray) } else { Text(model.strings(.unlock)) }
-                    }
-                    .buttonStyle(StadeFilledButtonStyle())
-                    .disabled(model.busy || remaining > 0 || (usesRecoveryKey ? recoveryKey : password).isBlank)
-                    .accessibilityIdentifier("unlock")
                 }
-            }
-            if model.canUseBiometrics {
-                Button { Task { await model.unlockWithBiometrics() } } label: {
-                    Label(
-                        model.strings(.unlockWith, model.biometricAvailability.name),
-                        systemImage: model.biometricAvailability.symbol
-                    )
+                .padding(.top, 28)
+                if model.canUseBiometrics { biometrics.padding(.top, 20) }
+                Button(model.strings(usesRecoveryKey ? .back : .useRecoveryKey)) {
+                    usesRecoveryKey.toggle()
+                    password = ""
+                    recoveryKey = ""
                 }
-                .buttonStyle(StadeFilledButtonStyle(.tonal))
-                .disabled(model.busy)
-                .accessibilityIdentifier("biometricUnlock")
+                .buttonStyle(.action(.text))
+                .accessibilityIdentifier("toggleRecovery")
+                .padding(.top, model.canUseBiometrics ? 4 : 20)
             }
-            Button(model.strings(usesRecoveryKey ? .masterPasswordLabel : .useRecoveryKey)) {
-                usesRecoveryKey.toggle()
-                password = ""
-                recoveryKey = ""
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .accessibilityIdentifier("toggleRecovery")
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 48)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
         }
-        .task(id: scenePhase) {
-            if scenePhase == .active, model.suggestsBiometrics { await model.unlockWithBiometrics() }
+        .scrollBounceBehavior(.basedOnSize)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: isTyping)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isTyping = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isTyping = false }
+        .task(id: scenePhase == .active && model.finishedSplash) {
+            if scenePhase == .active, model.finishedSplash, model.suggestsBiometrics { await model.unlockWithBiometrics() }
         }
     }
 
+    private var mark: some View {
+        let side: CGFloat = isTyping ? 56 : 104
+        return WaultMark.shape
+            .fill(palette.onBackground.color)
+            .frame(width: side, height: side)
+            .background {
+                RadialGradient(
+                    colors: [palette.onBackground.color.opacity(0.18), .clear], center: .center, startRadius: 0, endRadius: side * 1.05
+                )
+                .frame(width: side * 2.1, height: side * 2.1)
+            }
+            .accessibilityHidden(true)
+    }
+
+    private func entry(isLockedOut: Bool) -> some View {
+        let isBlocked = model.busy || isLockedOut || (usesRecoveryKey ? recoveryKey : password).isBlank
+        return HStack(spacing: 6) {
+            Group {
+                if usesRecoveryKey {
+                    OutlinedField(
+                        title: model.strings(.recoveryKeyPlaceholder), text: $recoveryKey, identifier: "recoveryKeyField",
+                        capitalization: .characters, shape: .fieldLeading, titleIsPlaceholder: true, submitLabel: .go, onSubmit: unlock
+                    )
+                } else {
+                    OutlinedField(
+                        title: model.strings(.masterPasswordLabel), text: $password, identifier: "masterPassword", kind: .secret,
+                        isInvalid: model.unlockMessage != nil, shape: .fieldLeading, titleIsPlaceholder: true, submitLabel: .go,
+                        onSubmit: unlock
+                    )
+                }
+            }
+            .disabled(model.busy || isLockedOut)
+            Button(action: unlock) {
+                Group {
+                    if model.busy { ProgressView().tint(palette.onBackground.color) } else { Icon(.arrowForward) }
+                }
+                .foregroundStyle(isBlocked ? palette.onBackground.color.opacity(0.38) : palette.onPrimary.color)
+                .frame(width: 56, height: 56)
+                .background(
+                    isBlocked ? palette.onBackground.color.opacity(0.12) : palette.primary.color,
+                    in: UnevenRoundedRectangle.fieldTrailing
+                )
+            }
+            .buttonStyle(PressScaleStyle(scale: 0.94))
+            .disabled(isBlocked)
+            .accessibilityLabel(model.strings(.unlock))
+            .accessibilityIdentifier("unlock")
+        }
+    }
+
+    private var biometrics: some View {
+        Button { Task { await model.unlockWithBiometrics() } } label: {
+            HStack(spacing: 8) {
+                Image(systemName: model.biometricAvailability.symbol).font(.system(size: 20)).accessibilityHidden(true)
+                Text(model.strings(.unlockWith, model.biometricAvailability.name))
+            }
+        }
+        .buttonStyle(.action(.filled, fills: true, height: 56))
+        .disabled(model.busy)
+        .accessibilityIdentifier("biometricUnlock")
+    }
+
     private func unlock() {
-        guard !model.busy else { return }
         let secret = usesRecoveryKey ? recoveryKey : password
-        guard !secret.isBlank else { return }
+        guard !model.busy, !secret.isBlank else { return }
         password = ""
         Task {
             if usesRecoveryKey { await model.unlockWithRecoveryKey(secret) } else { await model.unlock(secret) }
@@ -173,11 +236,5 @@ struct LockScreen: View {
         case .biometricInvalidated: model.strings(.biometricInvalidated, model.biometricAvailability.name)
         case .failed: model.strings(.operationFailed)
         }
-    }
-}
-
-extension AppModel {
-    func secretLabels(_ title: TextKey) -> StadeSecretField.Labels {
-        .init(title: strings(title), reveal: strings(.revealPassword), hide: strings(.hidePassword))
     }
 }

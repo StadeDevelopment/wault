@@ -1,11 +1,23 @@
 import Foundation
 import StadeCrypto
+import StadeTor
 
 private struct PendingPush {
     let envelopeId: String
     let since: Int64
     let highWaterMark: Int64
     let known: Set<RecordVersion>
+}
+
+final class ExchangeTurn {
+    let link: any SyncConnection
+    let dialed: Bool
+    var waiting: [CheckedContinuation<Void, Never>] = []
+
+    init(_ link: any SyncConnection, dialed: Bool) {
+        self.link = link
+        self.dialed = dialed
+    }
 }
 
 private struct RecordVersion: Hashable {
@@ -35,11 +47,20 @@ public enum DeviceRevocation: Equatable, Sendable {
 extension VaultSession {
     private static let handshakeSeconds = 20.0
     private static let exchangeSeconds = 60.0
-    private static let torScheme = "tor://"
+    private static let onionInfo = Data("WAULT/IOS/ONION/1".utf8)
 
     public func pairedDevices() throws -> [PairedDevice] {
         guard isUnlocked else { throw VaultFailure.locked }
         return try peers.pairedDevices()
+    }
+
+    func onionServiceKey() throws -> OnionServiceKey {
+        guard isUnlocked else { throw VaultFailure.locked }
+        let local = try device.device()
+        var seed = try local.signing.privateKey.withData {
+            try CoreCrypto.hkdfBLAKE2b256(secret: $0, salt: Data(local.id.utf8), info: Self.onionInfo, length: 32)
+        }
+        return try OnionServiceKey(seed: SecretBytes(consuming: &seed))
     }
 
     public func setAddress(_ address: LanAddress, of deviceId: String) throws {
@@ -55,17 +76,17 @@ extension VaultSession {
     }
 
     func synchronize(
-        _ link: any SyncConnection, peer expected: String? = nil, first: Data? = nil, addresses: [LanAddress]
+        _ link: any SyncConnection, peer expected: String? = nil, first: Data? = nil, addresses: [LanAddress], onion: String? = nil
     ) async -> Bool {
         do {
-            return try await exchange(link, expected, first, addresses)
+            return try await exchange(link, expected, first, addresses.map(\.text) + [onion].compactMap(\.self))
         } catch {
             return false
         }
     }
 
     private func exchange(
-        _ link: any SyncConnection, _ expected: String?, _ first: Data?, _ addresses: [LanAddress]
+        _ link: any SyncConnection, _ expected: String?, _ first: Data?, _ addresses: [String]
     ) async throws -> Bool {
         guard isUnlocked, let peerId = expected ?? first.flatMap(SyncPeerAuth.claimedPeer), let peer = try peers.peer(peerId)
         else { return false }
@@ -80,17 +101,43 @@ extension VaultSession {
             try await SyncPeerAuth().initiate(link, local: own, peer: remote)
         }
         guard let channel = authenticated else { return false }
-        let advertised = try await channel.exchangeAddresses(link, local: Data(addresses.map(\.text).joined(separator: ",").utf8))
+        let advertised = try await channel.exchangeAddresses(link, local: Data(addresses.joined(separator: ",").utf8))
         await channel.close()
         handshake.cancel()
-        guard let advertised, exchanging.insert(peerId).inserted else { return false }
-        defer { exchanging.remove(peerId) }
+        guard let advertised else { return false }
 
         let deadline = link.closing(after: Self.exchangeSeconds)
         defer { deadline.cancel() }
-        let completed = first == nil ? try await initiate(link, peerId) : try await respond(link, peerId)
+        let completed: Bool
+        if first == nil {
+            guard turns[peerId] == nil else { return false }
+            let turn = beginTurn(link, peerId, dialed: true)
+            defer { endTurn(turn, peerId) }
+            completed = try await initiate(link, peerId)
+        } else {
+            guard let opening = try await link.receive() else { return false }
+            while let holder = turns[peerId] {
+                if holder.dialed, local.id > peerId { await holder.link.close() }
+                guard turns[peerId] === holder else { continue }
+                await withCheckedContinuation { holder.waiting.append($0) }
+            }
+            let turn = beginTurn(link, peerId, dialed: false)
+            defer { endTurn(turn, peerId) }
+            completed = try await respond(link, peerId, opening)
+        }
         if completed { try remember(advertised, from: peerId, dialed: first == nil, remoteHost: await link.remoteHost) }
         return completed
+    }
+
+    private func beginTurn(_ link: any SyncConnection, _ peerId: String, dialed: Bool) -> ExchangeTurn {
+        let turn = ExchangeTurn(link, dialed: dialed)
+        turns[peerId] = turn
+        return turn
+    }
+
+    private func endTurn(_ turn: ExchangeTurn, _ peerId: String) {
+        turns[peerId] = nil
+        turn.waiting.forEach { $0.resume() }
     }
 
     private func initiate(_ link: any SyncConnection, _ peerId: String) async throws -> Bool {
@@ -122,8 +169,8 @@ extension VaultSession {
         }
     }
 
-    private func respond(_ link: any SyncConnection, _ peerId: String) async throws -> Bool {
-        guard var incoming = try await receive(link, peerId) else { return false }
+    private func respond(_ link: any SyncConnection, _ peerId: String, _ opening: Data) async throws -> Bool {
+        guard var incoming = try open(opening, from: peerId) else { return false }
         if case .rekey(_, let generation, var dataKey) = incoming {
             defer { dataKey.erase() }
             guard try accept(dataKey, generation: generation) else { return false }
@@ -226,7 +273,7 @@ extension VaultSession {
         let current = try peers.peer(peerId)?.lanAddress.flatMap(LanAddress.init)
         let keepsCurrent = current != nil && (dialed || candidates.contains { $0 == current })
         let preferred = candidates.first { $0.host == remoteHost } ?? candidates.first
-        try peers.setAddresses(peerId, lan: keepsCurrent ? nil : preferred?.text, onion: texts.first { $0.hasPrefix(Self.torScheme) })
+        try peers.setAddresses(peerId, lan: keepsCurrent ? nil : preferred?.text, onion: texts.first { OnionPeer($0) != nil })
     }
 
     private func send(_ message: SyncMessage, _ link: any SyncConnection, _ peerId: String) async throws {
@@ -235,7 +282,12 @@ extension VaultSession {
     }
 
     private func receive(_ link: any SyncConnection, _ peerId: String) async throws -> SyncMessage? {
-        guard let frame = try await link.receive(), let peer = try peers.peer(peerId) else { return nil }
+        guard let frame = try await link.receive() else { return nil }
+        return try open(frame, from: peerId)
+    }
+
+    private func open(_ frame: Data, from peerId: String) throws -> SyncMessage? {
+        guard let peer = try peers.peer(peerId) else { return nil }
         return try peers.open(frame, from: peer)
     }
 }
